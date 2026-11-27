@@ -1,0 +1,518 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.27;
+
+import {
+    FHE,
+    ebool,
+    euint8,
+    euint64,
+    externalEuint8,
+    externalEuint64
+} from "@fhevm/solidity/lib/FHE.sol";
+import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
+import {SyphonCredit} from "./SyphonCredit.sol";
+
+/// @title SyphonVault
+/// @notice Encrypted onchain heist game on Zama FHEVM + ERC-7984.
+///         Architects build 4x4 vaults with encrypted defenses & confidential ERC-7984 bounties.
+///         Crews run private FHE recon scans, select a breach tool, and attempt to syphon 50% of the stash.
+contract SyphonVault is ZamaEthereumConfig {
+    // -------------------------------------------------------------------------
+    // Constants
+    // -------------------------------------------------------------------------
+    uint8 public constant GRID_SIZE = 16; // 4x4 blueprint (sectors 0..15)
+    uint8 public constant MAX_INTEL = 2;  // 2 private recon scans per heist
+
+    // Specialist Tools (encrypted on breach)
+    uint8 public constant TOOL_NONE = 0;
+    uint8 public constant TOOL_EMP_JAMMER = 1;    // Neutralizes Laser tripwires
+    uint8 public constant TOOL_OPTICAL_CLOAK = 2; // Slips past Guard patrol
+    uint8 public constant TOOL_DECOY_SPOOFER = 3; // Refunds entry fee if hitting Decoy
+
+    // Outcome Codes (encrypted until resolved)
+    uint8 public constant OUTCOME_NONE = 0;
+    uint8 public constant OUTCOME_BUSTED_GUARD = 1;
+    uint8 public constant OUTCOME_TRIPPED_LASER = 2;
+    uint8 public constant OUTCOME_HIT_DECOY = 3;
+    uint8 public constant OUTCOME_DECOY_SPOOFED = 4;
+    uint8 public constant OUTCOME_EMPTY_SECTOR = 5;
+    uint8 public constant OUTCOME_CRACKED = 6;
+
+    // -------------------------------------------------------------------------
+    // Storage
+    // -------------------------------------------------------------------------
+    SyphonCredit public immutable credit;
+
+    struct Vault {
+        uint256 id;
+        address architect;
+        string codename;
+        uint8 tier; // 1 = Standard, 2 = High-Sec, 3 = Black-Ops
+        uint64 entryFee;
+        bool isSyndicate;
+        bool active;
+        uint32 totalAttempts;
+        uint32 totalBreaches;
+        // Confidential State
+        euint64 bounty;
+        euint8 vaultPos;
+        euint8 decoyPos;
+        euint8 laser1Pos;
+        euint8 laser2Pos;
+    }
+
+    struct HeistSession {
+        uint256 id;
+        uint256 vaultId;
+        address crew;
+        uint8 intelRemaining;
+        bool resolved;
+        // Confidential State
+        euint8 guardPos;
+        ebool lastPingResult;
+        euint8 lastThermalResult;
+        euint8 outcomeCode;
+        euint64 payoutAmount;
+    }
+
+    uint256 public nextVaultId = 1;
+    uint256 public nextSessionId = 1;
+
+    mapping(uint256 => Vault) private _vaults;
+    mapping(uint256 => HeistSession) private _sessions;
+
+    // -------------------------------------------------------------------------
+    // Events
+    // -------------------------------------------------------------------------
+    event VaultCreated(
+        uint256 indexed vaultId,
+        address indexed architect,
+        string codename,
+        uint8 tier,
+        uint64 entryFee,
+        bool isSyndicate
+    );
+
+    event HeistStarted(
+        uint256 indexed sessionId,
+        uint256 indexed vaultId,
+        address indexed crew
+    );
+
+    event ReconSignalPing(
+        uint256 indexed sessionId,
+        address indexed crew,
+        uint8 quadrant,
+        bytes32 encryptedClueHandle
+    );
+
+    event ReconThermalScan(
+        uint256 indexed sessionId,
+        address indexed crew,
+        bool isRow,
+        uint8 lineIndex,
+        bytes32 encryptedCountHandle
+    );
+
+    event BreachResolved(
+        uint256 indexed sessionId,
+        uint256 indexed vaultId,
+        address indexed crew,
+        bytes32 encryptedOutcomeHandle,
+        bytes32 encryptedPayoutHandle
+    );
+
+    // -------------------------------------------------------------------------
+    // Errors
+    // -------------------------------------------------------------------------
+    error InvalidVault();
+    error InvalidSession();
+    error NotSessionCrew();
+    error SessionAlreadyResolved();
+    error NoIntelRemaining();
+    error InvalidCoordinate();
+    error InvalidEntryFee();
+
+    constructor(address creditAddress) {
+        credit = SyphonCredit(creditAddress);
+    }
+
+    // -------------------------------------------------------------------------
+    // Architect Actions
+    // -------------------------------------------------------------------------
+
+    /// @notice Deploy a player-designed encrypted vault funded with confidential ERC-7984 cSYP.
+    function createVault(
+        string calldata codename,
+        uint8 tier,
+        uint64 entryFee,
+        externalEuint64 encBounty,
+        externalEuint8 encVaultPos,
+        externalEuint8 encDecoyPos,
+        externalEuint8 encLaser1Pos,
+        externalEuint8 encLaser2Pos,
+        bytes calldata inputProof
+    ) external returns (uint256 vaultId) {
+        if (entryFee == 0) revert InvalidEntryFee();
+
+        euint64 bounty = FHE.fromExternal(encBounty, inputProof);
+        euint8 mask = FHE.asEuint8(15);
+
+        euint8 vaultPos = FHE.and(FHE.fromExternal(encVaultPos, inputProof), mask);
+        euint8 decoyPos = FHE.and(FHE.fromExternal(encDecoyPos, inputProof), mask);
+        euint8 laser1Pos = FHE.and(FHE.fromExternal(encLaser1Pos, inputProof), mask);
+        euint8 laser2Pos = FHE.and(FHE.fromExternal(encLaser2Pos, inputProof), mask);
+
+        // Pull confidential ERC-7984 bounty from Architect
+        FHE.allowTransient(bounty, address(credit));
+        euint64 received = credit.confidentialTransferFrom(msg.sender, address(this), bounty);
+
+        vaultId = _storeVault(
+            msg.sender,
+            codename,
+            tier,
+            entryFee,
+            false,
+            received,
+            vaultPos,
+            decoyPos,
+            laser1Pos,
+            laser2Pos
+        );
+    }
+
+    /// @notice Spawn a trustless Syndicate Vault whose entire defense blueprint is rolled via onchain FHE randomness.
+    ///         Not even the deployer knows where the vault, decoy, or lasers are located.
+    function spawnSyndicateVault(
+        string calldata codename,
+        uint8 tier,
+        uint64 entryFee,
+        uint64 plainBounty
+    ) external returns (uint256 vaultId) {
+        if (entryFee == 0) revert InvalidEntryFee();
+
+        euint64 bounty = FHE.asEuint64(plainBounty);
+        FHE.allowTransient(bounty, address(credit));
+        euint64 received = credit.confidentialTransferFrom(msg.sender, address(this), bounty);
+
+        euint8 mask = FHE.asEuint8(15);
+        euint8 one = FHE.asEuint8(1);
+
+        euint8 vaultPos = FHE.randEuint8(GRID_SIZE);
+        euint8 rawDecoy = FHE.randEuint8(GRID_SIZE);
+        // Guarantee decoy does not collide with the real vault
+        euint8 decoyPos = FHE.select(
+            FHE.eq(rawDecoy, vaultPos),
+            FHE.and(FHE.add(rawDecoy, one), mask),
+            rawDecoy
+        );
+        euint8 laser1Pos = FHE.randEuint8(GRID_SIZE);
+        euint8 laser2Pos = FHE.randEuint8(GRID_SIZE);
+
+        vaultId = _storeVault(
+            msg.sender,
+            codename,
+            tier,
+            entryFee,
+            true,
+            received,
+            vaultPos,
+            decoyPos,
+            laser1Pos,
+            laser2Pos
+        );
+    }
+
+    function _storeVault(
+        address architect,
+        string calldata codename,
+        uint8 tier,
+        uint64 entryFee,
+        bool isSyndicate,
+        euint64 bounty,
+        euint8 vaultPos,
+        euint8 decoyPos,
+        euint8 laser1Pos,
+        euint8 laser2Pos
+    ) internal returns (uint256 vaultId) {
+        vaultId = nextVaultId++;
+
+        Vault storage v = _vaults[vaultId];
+        v.id = vaultId;
+        v.architect = architect;
+        v.codename = codename;
+        v.tier = tier;
+        v.entryFee = entryFee;
+        v.isSyndicate = isSyndicate;
+        v.active = true;
+        v.bounty = bounty;
+        v.vaultPos = vaultPos;
+        v.decoyPos = decoyPos;
+        v.laser1Pos = laser1Pos;
+        v.laser2Pos = laser2Pos;
+
+        FHE.allowThis(bounty);
+        FHE.allow(bounty, architect);
+        FHE.allowThis(vaultPos);
+        FHE.allowThis(decoyPos);
+        FHE.allowThis(laser1Pos);
+        FHE.allowThis(laser2Pos);
+
+        if (!isSyndicate) {
+            // Architect can inspect their own custom vault blueprint
+            FHE.allow(vaultPos, architect);
+            FHE.allow(decoyPos, architect);
+            FHE.allow(laser1Pos, architect);
+            FHE.allow(laser2Pos, architect);
+        }
+
+        emit VaultCreated(vaultId, architect, codename, tier, entryFee, isSyndicate);
+    }
+
+    // -------------------------------------------------------------------------
+    // Crew Actions (Heist Loop)
+    // -------------------------------------------------------------------------
+
+    /// @notice Stake the vault's ERC-7984 entry fee and roll a fresh onchain encrypted Guard Patrol.
+    function startHeist(uint256 vaultId) external returns (uint256 sessionId) {
+        Vault storage v = _vaults[vaultId];
+        if (!v.active) revert InvalidVault();
+
+        euint64 stake = FHE.asEuint64(v.entryFee);
+        FHE.allowTransient(stake, address(credit));
+        credit.confidentialTransferFrom(msg.sender, address(this), stake);
+
+        v.totalAttempts += 1;
+
+        euint8 guardPos = FHE.randEuint8(GRID_SIZE);
+        FHE.allowThis(guardPos);
+
+        sessionId = nextSessionId++;
+        HeistSession storage s = _sessions[sessionId];
+        s.id = sessionId;
+        s.vaultId = vaultId;
+        s.crew = msg.sender;
+        s.intelRemaining = MAX_INTEL;
+        s.guardPos = guardPos;
+
+        emit HeistStarted(sessionId, vaultId, msg.sender);
+    }
+
+    /// @notice Recon #1: Signal Ping — checks homomorphically if the real Vault is in a 2x2 quadrant (0=NW, 1=NE, 2=SW, 3=SE).
+    ///         Only the calling crew member receives FHE.allow permission to decrypt the clue.
+    function reconSignalPing(uint256 sessionId, uint8 quadrant) external {
+        if (quadrant > 3) revert InvalidCoordinate();
+        HeistSession storage s = _requireActiveSession(sessionId);
+        Vault storage v = _vaults[s.vaultId];
+
+        s.intelRemaining -= 1;
+
+        uint8 qRow = quadrant >> 1; // 0 for North (rows 0-1), 1 for South (rows 2-3)
+        uint8 qCol = quadrant & 1;  // 0 for West  (cols 0-1), 1 for East  (cols 2-3)
+
+        ebool rowMatch = FHE.eq(FHE.shr(v.vaultPos, uint8(3)), FHE.asEuint8(qRow));
+        ebool colMatch = FHE.eq(FHE.and(FHE.shr(v.vaultPos, uint8(1)), FHE.asEuint8(1)), FHE.asEuint8(qCol));
+        ebool inQuadrant = FHE.and(rowMatch, colMatch);
+
+        s.lastPingResult = inQuadrant;
+        FHE.allowThis(inQuadrant);
+        FHE.allow(inQuadrant, msg.sender);
+
+        emit ReconSignalPing(sessionId, msg.sender, quadrant, ebool.unwrap(inQuadrant));
+    }
+
+    /// @notice Recon #2: Thermal Scan — counts homomorphically how many hazards (Laser1, Laser2, Guard)
+    ///         lie along a chosen row (isRow=true) or column (isRow=false), indexed 0..3.
+    function reconThermalScan(uint256 sessionId, bool isRow, uint8 lineIndex) external {
+        if (lineIndex > 3) revert InvalidCoordinate();
+        HeistSession storage s = _requireActiveSession(sessionId);
+        Vault storage v = _vaults[s.vaultId];
+
+        s.intelRemaining -= 1;
+
+        euint8 targetLine = FHE.asEuint8(lineIndex);
+        euint8 one = FHE.asEuint8(1);
+        euint8 zero = FHE.asEuint8(0);
+
+        ebool l1Match = _isOnLine(v.laser1Pos, isRow, targetLine);
+        ebool l2Match = _isOnLine(v.laser2Pos, isRow, targetLine);
+        ebool gMatch = _isOnLine(s.guardPos, isRow, targetLine);
+
+        euint8 count = FHE.add(
+            FHE.add(FHE.select(l1Match, one, zero), FHE.select(l2Match, one, zero)),
+            FHE.select(gMatch, one, zero)
+        );
+
+        s.lastThermalResult = count;
+        FHE.allowThis(count);
+        FHE.allow(count, msg.sender);
+
+        emit ReconThermalScan(sessionId, msg.sender, isRow, lineIndex, euint8.unwrap(count));
+    }
+
+    /// @notice Commit your encrypted target sector (0..15) and specialist tool (0..3) to execute the breach.
+    ///         Resolves combat/traps homomorphically and settles confidential ERC-7984 payouts in one TX.
+    function executeBreach(
+        uint256 sessionId,
+        externalEuint8 encTargetPos,
+        externalEuint8 encTool,
+        bytes calldata inputProof
+    ) external {
+        HeistSession storage s = _sessions[sessionId];
+        if (s.id == 0) revert InvalidSession();
+        if (s.crew != msg.sender) revert NotSessionCrew();
+        if (s.resolved) revert SessionAlreadyResolved();
+
+        Vault storage v = _vaults[s.vaultId];
+        s.resolved = true;
+
+        euint8 target = FHE.and(FHE.fromExternal(encTargetPos, inputProof), FHE.asEuint8(15));
+        euint8 tool = FHE.fromExternal(encTool, inputProof);
+
+        // Homomorphic defense checks
+        ebool hitGuard = FHE.eq(target, s.guardPos);
+        ebool guardBlocked = FHE.and(hitGuard, FHE.ne(tool, FHE.asEuint8(TOOL_OPTICAL_CLOAK)));
+
+        ebool hitLaser = FHE.or(FHE.eq(target, v.laser1Pos), FHE.eq(target, v.laser2Pos));
+        ebool laserBlocked = FHE.and(hitLaser, FHE.ne(tool, FHE.asEuint8(TOOL_EMP_JAMMER)));
+
+        ebool hitVault = FHE.eq(target, v.vaultPos);
+        ebool hitDecoy = FHE.eq(target, v.decoyPos);
+        ebool decoySpoofed = FHE.and(hitDecoy, FHE.eq(tool, FHE.asEuint8(TOOL_DECOY_SPOOFER)));
+
+        // Outcome priority: Guard -> Laser -> Vault Cracked -> Decoy Spoofed -> Decoy Busted -> Empty
+        euint8 outcome = FHE.asEuint8(OUTCOME_EMPTY_SECTOR);
+        outcome = FHE.select(hitDecoy, FHE.asEuint8(OUTCOME_HIT_DECOY), outcome);
+        outcome = FHE.select(decoySpoofed, FHE.asEuint8(OUTCOME_DECOY_SPOOFED), outcome);
+        outcome = FHE.select(hitVault, FHE.asEuint8(OUTCOME_CRACKED), outcome);
+        outcome = FHE.select(laserBlocked, FHE.asEuint8(OUTCOME_TRIPPED_LASER), outcome);
+        outcome = FHE.select(guardBlocked, FHE.asEuint8(OUTCOME_BUSTED_GUARD), outcome);
+
+        ebool isCracked = FHE.eq(outcome, FHE.asEuint8(OUTCOME_CRACKED));
+        ebool isRefunded = FHE.eq(outcome, FHE.asEuint8(OUTCOME_DECOY_SPOOFED));
+        ebool isBusted = FHE.and(FHE.not(isCracked), FHE.not(isRefunded));
+
+        // Confidential ERC-7984 settlement:
+        // Cracked => crew syphons 50% of vault bounty + recovers their entry fee
+        // Decoy Spoofed => crew recovers their entry fee
+        // Busted => architect collects the crew's entry fee
+        euint64 zero64 = FHE.asEuint64(0);
+        euint64 fee64 = FHE.asEuint64(v.entryFee);
+        euint64 halfBounty = FHE.shr(v.bounty, uint8(1));
+        euint64 syphoned = FHE.select(isCracked, halfBounty, zero64);
+
+        v.bounty = FHE.sub(v.bounty, syphoned);
+        FHE.allowThis(v.bounty);
+        FHE.allow(v.bounty, v.architect);
+
+        euint64 crewPayout = FHE.select(
+            isCracked,
+            FHE.add(syphoned, fee64),
+            FHE.select(isRefunded, fee64, zero64)
+        );
+
+        euint64 architectReward = FHE.select(isBusted, fee64, zero64);
+
+        FHE.allowTransient(crewPayout, address(credit));
+        credit.confidentialTransfer(msg.sender, crewPayout);
+
+        FHE.allowTransient(architectReward, address(credit));
+        credit.confidentialTransfer(v.architect, architectReward);
+
+        // Save encrypted outcome & payout
+        s.outcomeCode = outcome;
+        s.payoutAmount = crewPayout;
+
+        FHE.allowThis(outcome);
+        FHE.allow(outcome, msg.sender);
+        FHE.makePubliclyDecryptable(outcome);
+
+        FHE.allowThis(crewPayout);
+        FHE.allow(crewPayout, msg.sender);
+
+        emit BreachResolved(
+            sessionId,
+            s.vaultId,
+            msg.sender,
+            euint8.unwrap(outcome),
+            euint64.unwrap(crewPayout)
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // View Helpers
+    // -------------------------------------------------------------------------
+
+    function getVaultInfo(
+        uint256 vaultId
+    )
+        external
+        view
+        returns (
+            address architect,
+            string memory codename,
+            uint8 tier,
+            uint64 entryFee,
+            bool isSyndicate,
+            bool active,
+            uint32 totalAttempts,
+            uint32 totalBreaches,
+            euint64 bountyHandle
+        )
+    {
+        Vault storage v = _vaults[vaultId];
+        return (
+            v.architect,
+            v.codename,
+            v.tier,
+            v.entryFee,
+            v.isSyndicate,
+            v.active,
+            v.totalAttempts,
+            v.totalBreaches,
+            v.bounty
+        );
+    }
+
+    function getSessionInfo(
+        uint256 sessionId
+    )
+        external
+        view
+        returns (
+            uint256 vaultId,
+            address crew,
+            uint8 intelRemaining,
+            bool resolved,
+            ebool lastPingHandle,
+            euint8 lastThermalHandle,
+            euint8 outcomeHandle,
+            euint64 payoutHandle
+        )
+    {
+        HeistSession storage s = _sessions[sessionId];
+        return (
+            s.vaultId,
+            s.crew,
+            s.intelRemaining,
+            s.resolved,
+            s.lastPingResult,
+            s.lastThermalResult,
+            s.outcomeCode,
+            s.payoutAmount
+        );
+    }
+
+    function _requireActiveSession(uint256 sessionId) internal view returns (HeistSession storage s) {
+        s = _sessions[sessionId];
+        if (s.id == 0) revert InvalidSession();
+        if (s.crew != msg.sender) revert NotSessionCrew();
+        if (s.resolved) revert SessionAlreadyResolved();
+        if (s.intelRemaining == 0) revert NoIntelRemaining();
+    }
+
+    function _isOnLine(euint8 pos, bool isRow, euint8 targetLine) internal returns (ebool) {
+        euint8 coord = isRow ? FHE.shr(pos, uint8(2)) : FHE.and(pos, FHE.asEuint8(3));
+        return FHE.eq(coord, targetLine);
+    }
+}
