@@ -27,6 +27,7 @@ import {
 import { SYPHON_CREDIT_ABI, SYPHON_VAULT_ABI } from "./contracts/abi";
 import deployments from "./contracts/deployments.json";
 import { encryptBreachInputs, encryptVaultInputs, userDecryptHandle } from "./lib/fhe";
+import { sfx } from "./lib/sfx";
 
 const MAX_UINT48 = (1n << 48n) - 1n;
 const DECIMALS = 1_000_000n;
@@ -75,6 +76,7 @@ export default function App() {
 
   const [cipherLogs, setCipherLogs] = useState<CipherLogEntry[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const [muted, setMuted] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const selectedVault = useMemo(
@@ -139,6 +141,7 @@ export default function App() {
   const handleClaimFaucet = useCallback(async () => {
     if (networkMode === "simulation") {
       setBalance((b) => (b ?? 0) + 1000);
+      sfx.playMint();
       pushCipherLog("cSYP Faucet Mint", fakeHandle(), "PRIVATE (FHE.allow)");
       pushToast("+1,000 confidential cSYP minted.");
       return;
@@ -166,6 +169,7 @@ export default function App() {
 
   const handleSelectSector = useCallback(
     (sector: number) => {
+      sfx.playSelectSector();
       if (mode === "crew") {
         setSelectedSector(sector);
         return;
@@ -206,6 +210,7 @@ export default function App() {
       setSelectedSector(null);
       setActiveTab("ops");
       setScanPulse({ id: Date.now(), color: "#59b57d" });
+      sfx.playHeistStart();
       pushCipherLog("Guard Patrol FHE.rand", fakeHandle(), "ONCHAIN CIPHERTEXT");
       pushToast(`Heist live on ${selectedVault.codename}. 2 Recon Intel available.`);
       return;
@@ -256,6 +261,7 @@ export default function App() {
             : null
         );
         setScanPulse({ id: Date.now(), color: clue.decryptedValue ? "#59b57d" : "#d6b672" });
+        sfx.playReconPing(Boolean(clue.decryptedValue));
         pushCipherLog(`Signal Ping Q${quadrant}`, clue.handle, "PRIVATE (FHE.allow)");
         return;
       }
@@ -309,6 +315,7 @@ export default function App() {
             : null
         );
         setScanPulse({ id: Date.now(), color: "#d98e32" });
+        sfx.playThermalScan(Number(clue.decryptedValue));
         pushCipherLog(
           `Thermal ${isRow ? "Row" : "Col"} ${lineIndex}`,
           clue.handle,
@@ -344,6 +351,7 @@ export default function App() {
             : null
         );
         setScanPulse({ id: Date.now(), color: "#d98e32" });
+        sfx.playThermalScan(count);
         pushCipherLog(
           `Thermal ${isRow ? "Row" : "Col"} ${lineIndex}`,
           handle,
@@ -406,6 +414,7 @@ export default function App() {
         color: outcome === 6 ? "#59b57d" : outcome === 4 ? "#d98e32" : "#c74646",
         id: Date.now(),
       });
+      sfx.playBreachOutcome(outcome);
       pushCipherLog("Breach Outcome (euint8)", outcomeHandle, "PUBLIC DECRYPT");
       pushCipherLog("ERC-7984 Payout (euint64)", payoutHandle, "PRIVATE (FHE.allow)");
       return;
@@ -501,6 +510,7 @@ export default function App() {
       setSession(null);
       setActiveTab("vaults");
       setScanPulse({ id: Date.now(), color: "#d6b672" });
+      sfx.playVaultDeploy();
       pushCipherLog(`Vault ${codename} Blueprint`, bountyHandle, "ONCHAIN CIPHERTEXT");
       pushToast(`Vault ${codename} encrypted & fortified.`);
       return;
@@ -589,6 +599,13 @@ export default function App() {
         session={session}
         mode={mode}
         selectedSector={selectedSector}
+        muted={muted}
+        onToggleMute={() => {
+          const next = !muted;
+          setMuted(next);
+          sfx.muted = next;
+          if (!next) sfx.playClick();
+        }}
         busy={busy}
       />
 
@@ -605,6 +622,7 @@ export default function App() {
         }}
         session={session}
         selectedSector={selectedSector}
+        onSelectSector={handleSelectSector}
         selectedTool={selectedTool}
         onSelectTool={setSelectedTool}
         onRunSignalPing={handleRunSignalPing}

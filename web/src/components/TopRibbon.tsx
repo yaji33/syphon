@@ -1,5 +1,5 @@
 import React from "react";
-import { Eye, EyeOff, Coins, Wallet, Droplets, Radio } from "lucide-react";
+import { Eye, EyeOff, Coins, Wallet, Droplets, Radio, Volume2, VolumeX } from "lucide-react";
 import { ActiveSession, AppMode, NetworkMode, VaultItem, BUILDING_NAMES, sectorLabel } from "../types/game";
 
 interface TopRibbonProps {
@@ -15,6 +15,8 @@ interface TopRibbonProps {
   session: ActiveSession | null;
   mode: AppMode;
   selectedSector: number | null;
+  muted: boolean;
+  onToggleMute: () => void;
   busy: boolean;
 }
 
@@ -31,6 +33,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
   session,
   mode,
   selectedSector,
+  muted,
+  onToggleMute,
   busy,
 }) => {
   const shortAddr = walletAddress
@@ -141,8 +145,15 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
         </div>
       </header>
 
-      {/* Top-Right Compact Wallet Plate */}
-      <div className="fixed top-4 right-5 z-20">
+      {/* Top-Right Compact Audio + Wallet Plate */}
+      <div className="fixed top-4 right-5 z-20 flex items-center gap-2">
+        <button
+          onClick={onToggleMute}
+          title={muted ? "Unmute Heist SFX" : "Mute Heist SFX"}
+          className="deco-ribbon p-2 text-[#d6b672] hover:bg-[#2a231b] transition cursor-pointer"
+        >
+          {muted ? <VolumeX className="w-4 h-4 text-[#8c7d65]" /> : <Volume2 className="w-4 h-4" />}
+        </button>
         <button
           onClick={onConnectWallet}
           className="deco-ribbon px-3.5 py-2 flex items-center gap-2 text-xs font-mono text-[#ebd299] hover:bg-[#2a231b] transition cursor-pointer"
