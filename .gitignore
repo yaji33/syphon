@@ -1,0 +1,57 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+build/
+out/
+cache/
+artifacts/
+typechain-types/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+
+# -------------------------------------------------
+# Agentic docs, skills, specs, roadmap & tasks
+# (Keep repository strictly focused on SYPHON game)
+# -------------------------------------------------
+
+# Skills & Agentic configs
+.agents/
+.agent/
+_agents/
+_agent/
+.claude/
+.cursor/
+.codex/
+.gemini/
+.skills/
+skills/
+skills.json
+skills-lock.json
+
+# Agentic docs & rules
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.github/copilot-instructions.md
+agentic/
+docs/agentic/
+
+# Spec-Kit
+.specify/
+.spec-kit/
+specs/
+
+# Roadmap & Tasks
+ROADMAP.md
+roadmap.md
+roadmap/
+docs/roadmap*
+TASKS.md
+tasks.md
+tasks/
+docs/tasks*
