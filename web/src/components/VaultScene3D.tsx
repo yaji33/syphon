@@ -54,15 +54,10 @@ function sectorToXZ(pos: number): [number, number] {
   return [xBase + xGap, zBase + zGap];
 }
 
-type Archetype = "rotunda" | "deco-tower" | "treasury" | "depot";
-const BUILDING_ARCHETYPES: Archetype[] = [
-  "depot",      "treasury",   "deco-tower", "depot",
-  "treasury",   "rotunda",    "treasury",   "depot",
-  "depot",      "deco-tower", "rotunda",    "treasury",
-  "depot",      "deco-tower", "depot",      "treasury",
-];
+// -----------------------------------------------------------------------------
+// Distinct Architectural Rooftop & Landmark Props
+// -----------------------------------------------------------------------------
 
-// Classic 1930s wooden rooftop water tower prop
 function RooftopWaterTower({ position }: { position: [number, number, number] }) {
   return (
     <group position={position}>
@@ -79,7 +74,7 @@ function RooftopWaterTower({ position }: { position: [number, number, number] })
       ))}
       <mesh position={[0, 0.27, 0]} castShadow>
         <cylinderGeometry args={[0.13, 0.13, 0.22, 12]} />
-        <meshStandardMaterial color="#3d3025" roughness={0.88} />
+        <meshStandardMaterial color="#423326" roughness={0.88} />
       </mesh>
       <mesh position={[0, 0.43, 0]} castShadow>
         <coneGeometry args={[0.15, 0.12, 12]} />
@@ -89,50 +84,85 @@ function RooftopWaterTower({ position }: { position: [number, number, number] })
   );
 }
 
-// Slowly rotating rooftop radar / telegraph dish
 function RotatingRadarDish({ position }: { position: [number, number, number] }) {
   const ref = useRef<THREE.Group>(null);
   useFrame((_, delta) => {
-    if (ref.current) ref.current.rotation.y += delta * 0.55;
+    if (ref.current) ref.current.rotation.y += delta * 0.65;
   });
   return (
     <group position={position} ref={ref}>
       <mesh position={[0, 0.08, 0]}>
         <cylinderGeometry args={[0.025, 0.04, 0.16, 8]} />
-        <meshStandardMaterial color="#453c31" metalness={0.6} roughness={0.4} />
+        <meshStandardMaterial color="#4a4035" metalness={0.6} roughness={0.4} />
       </mesh>
       <mesh position={[0, 0.18, 0.04]} rotation={[0.45, 0, 0]}>
-        <cylinderGeometry args={[0.14, 0.04, 0.06, 12]} />
-        <meshStandardMaterial color="#595045" metalness={0.55} roughness={0.35} />
+        <cylinderGeometry args={[0.15, 0.04, 0.06, 12]} />
+        <meshStandardMaterial color="#665b4f" metalness={0.55} roughness={0.35} />
       </mesh>
     </group>
   );
 }
 
-// Subtle sweeping nocturnal rooftop searchlight
-function RooftopSearchlight({ position }: { position: [number, number, number] }) {
+function BlinkingBeacon({ position, color = "#ff4545" }: { position: [number, number, number]; color?: string }) {
+  const matRef = useRef<THREE.MeshBasicMaterial>(null);
+  useFrame((state) => {
+    if (matRef.current) {
+      const pulse = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(state.clock.elapsedTime * 3.2), 2);
+      matRef.current.opacity = pulse;
+    }
+  });
+  return (
+    <mesh position={position}>
+      <sphereGeometry args={[0.048, 10, 10]} />
+      <meshBasicMaterial ref={matRef} color={color} transparent opacity={1} toneMapped={false} />
+    </mesh>
+  );
+}
+
+// Properly oriented soft volumetric searchlight (apex at the lamp, widening gently outward!)
+function RooftopSearchlight({
+  position,
+  beamTex,
+}: {
+  position: [number, number, number];
+  beamTex: THREE.CanvasTexture;
+}) {
   const pivotRef = useRef<THREE.Group>(null);
   useFrame((state) => {
     if (pivotRef.current) {
-      pivotRef.current.rotation.y = Math.sin(state.clock.elapsedTime * 0.35) * 1.15 - 0.6;
+      pivotRef.current.rotation.y = Math.sin(state.clock.elapsedTime * 0.32) * 0.95 - 2.35;
     }
   });
   return (
     <group position={position} ref={pivotRef}>
+      {/* Housing */}
       <mesh position={[0, 0.08, 0]}>
-        <boxGeometry args={[0.14, 0.12, 0.14]} />
-        <meshStandardMaterial color="#2f2a24" metalness={0.7} roughness={0.35} />
+        <cylinderGeometry args={[0.08, 0.1, 0.14, 10]} />
+        <meshStandardMaterial color="#352e27" metalness={0.7} roughness={0.35} />
       </mesh>
-      <mesh position={[0, 0.16, 0.06]}>
+      {/* Lamp Lens */}
+      <mesh position={[0, 0.14, 0.09]}>
         <sphereGeometry args={[0.055, 10, 10]} />
-        <meshBasicMaterial color="#fff0c9" toneMapped={false} />
+        <meshBasicMaterial color="#fff3d1" toneMapped={false} />
       </mesh>
-      <mesh position={[0, 0.45, 2.35]} rotation={[1.38, 0, 0]}>
-        <coneGeometry args={[0.65, 4.8, 16, 1, true]} />
+      {/* Two crossed feathered soft light planes originating from lens & widening smoothly outward */}
+      <mesh position={[0, -0.32, 2.35]} rotation={[-Math.PI / 2 + 0.24, 0, Math.PI]}>
+        <planeGeometry args={[1.65, 4.4]} />
         <meshBasicMaterial
-          color="#ffe3a8"
+          map={beamTex}
           transparent
-          opacity={0.075}
+          opacity={0.38}
+          side={THREE.DoubleSide}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+        />
+      </mesh>
+      <mesh position={[0, -0.32, 2.35]} rotation={[0.24, Math.PI / 2, Math.PI / 2]}>
+        <planeGeometry args={[1.2, 4.4]} />
+        <meshBasicMaterial
+          map={beamTex}
+          transparent
+          opacity={0.22}
           side={THREE.DoubleSide}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
@@ -142,11 +172,526 @@ function RooftopSearchlight({ position }: { position: [number, number, number] }
   );
 }
 
+// Unique Architectural Structure Renderer for all 16 Reserve Buildings
+function BuildingArchitecture({
+  pos,
+  facade,
+  skylightTex,
+  beamTex,
+  emissiveTint,
+  emissiveStrength,
+}: {
+  pos: number;
+  facade: FacadeTextureSet;
+  skylightTex: { map: THREE.CanvasTexture; emissiveMap: THREE.CanvasTexture };
+  beamTex: THREE.CanvasTexture;
+  emissiveTint: string;
+  emissiveStrength: number;
+}) {
+  const trimColor = "#4e4437";
+  const roofColor = "#2a2520";
+  const darkMetal = "#2e3133";
+
+  const facadeMat = (strengthMult = 1) => (
+    <meshStandardMaterial
+      map={facade.map}
+      roughnessMap={facade.roughnessMap}
+      bumpMap={facade.bumpMap}
+      bumpScale={0.045}
+      emissive={emissiveTint}
+      emissiveMap={facade.emissiveMap}
+      emissiveIntensity={emissiveStrength * strengthMult}
+      roughness={0.82}
+      metalness={0.14}
+    />
+  );
+
+  switch (pos) {
+    // 0 · North Gatehouse — Twin fortified turrets + recessed center arch
+    case 0:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[-0.46, 0.44, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.56, 0.88, 1.32]} />
+            {facadeMat(0.95)}
+          </mesh>
+          <mesh position={[0.46, 0.44, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.56, 0.88, 1.32]} />
+            {facadeMat(0.95)}
+          </mesh>
+          {/* Elevated bridge arch connecting twin turrets */}
+          <mesh position={[0, 0.62, 0]} castShadow>
+            <boxGeometry args={[0.42, 0.36, 1.05]} />
+            <meshStandardMaterial color="#3c342b" roughness={0.75} />
+          </mesh>
+          <mesh position={[-0.46, 0.92, 0]} castShadow>
+            <boxGeometry args={[0.62, 0.08, 1.38]} />
+            <meshStandardMaterial color={trimColor} roughness={0.65} />
+          </mesh>
+          <mesh position={[0.46, 0.92, 0]} castShadow>
+            <boxGeometry args={[0.62, 0.08, 1.38]} />
+            <meshStandardMaterial color={trimColor} roughness={0.65} />
+          </mesh>
+          <BlinkingBeacon position={[-0.46, 1.02, 0]} color="#f2b252" />
+          <BlinkingBeacon position={[0.46, 1.02, 0]} color="#f2b252" />
+        </group>
+      );
+
+    // 1 · Assay Office — L-shaped laboratory wing + twin chimneys
+    case 1:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[-0.22, 0.42, 0]} castShadow receiveShadow>
+            <boxGeometry args={[1.04, 0.84, 1.46]} />
+            {facadeMat()}
+          </mesh>
+          <mesh position={[0.38, 0.34, -0.28]} castShadow receiveShadow>
+            <boxGeometry args={[0.72, 0.68, 0.88]} />
+            {facadeMat(0.9)}
+          </mesh>
+          {/* Twin Assay Chimneys */}
+          <mesh position={[-0.48, 1.04, -0.45]} castShadow>
+            <cylinderGeometry args={[0.08, 0.1, 0.46, 10]} />
+            <meshStandardMaterial color="#3a2f26" roughness={0.85} />
+          </mesh>
+          <mesh position={[-0.24, 0.98, -0.45]} castShadow>
+            <cylinderGeometry args={[0.07, 0.09, 0.36, 10]} />
+            <meshStandardMaterial color="#3a2f26" roughness={0.85} />
+          </mesh>
+          <mesh position={[-0.22, 0.87, 0.15]} castShadow>
+            <boxGeometry args={[0.62, 0.09, 0.68]} />
+            <meshStandardMaterial
+              map={skylightTex.map}
+              emissive={emissiveTint}
+              emissiveMap={skylightTex.emissiveMap}
+              emissiveIntensity={emissiveStrength * 0.65}
+            />
+          </mesh>
+        </group>
+      );
+
+    // 2 · Telegraph Relay — Tall Art-Deco radio spire + rotating dish + crimson strobe
+    case 2:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[0, 0.5, 0]} castShadow receiveShadow>
+            <boxGeometry args={[1.38, 1.0, 1.38]} />
+            {facadeMat()}
+          </mesh>
+          <mesh position={[0, 1.24, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.92, 0.54, 0.92]} />
+            {facadeMat(1.1)}
+          </mesh>
+          <mesh position={[0, 1.62, 0]} castShadow>
+            <boxGeometry args={[0.52, 0.24, 0.52]} />
+            <meshStandardMaterial color={trimColor} roughness={0.55} metalness={0.35} />
+          </mesh>
+          {/* Tall Lattice Radio Mast */}
+          <mesh position={[0, 2.28, 0]}>
+            <cylinderGeometry args={[0.015, 0.055, 1.15, 6]} />
+            <meshStandardMaterial color="#8f7852" metalness={0.8} roughness={0.3} />
+          </mesh>
+          <BlinkingBeacon position={[0, 2.88, 0]} color="#ff4747" />
+          <RotatingRadarDish position={[0.42, 1.02, 0.42]} />
+        </group>
+      );
+
+    // 3 · East Watchtower — Octagonal security tower + cantilevered glass deck + searchlight
+    case 3:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[0, 0.34, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.74, 0.84, 0.68, 8]} />
+            {facadeMat(0.9)}
+          </mesh>
+          <mesh position={[0, 0.96, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.56, 0.62, 0.62, 8]} />
+            {facadeMat(1.05)}
+          </mesh>
+          {/* Cantilevered Observation Deck */}
+          <mesh position={[0, 1.34, 0]} castShadow>
+            <cylinderGeometry args={[0.68, 0.58, 0.16, 8]} />
+            <meshStandardMaterial color={trimColor} roughness={0.6} metalness={0.3} />
+          </mesh>
+          <mesh position={[0, 1.48, 0]}>
+            <cylinderGeometry args={[0.58, 0.58, 0.14, 8]} />
+            <meshStandardMaterial
+              color="#3a2f22"
+              emissive={emissiveTint}
+              emissiveIntensity={emissiveStrength * 0.75}
+              roughness={0.2}
+            />
+          </mesh>
+          <mesh position={[0, 1.6, 0]} castShadow>
+            <cylinderGeometry args={[0.64, 0.64, 0.08, 8]} />
+            <meshStandardMaterial color={darkMetal} metalness={0.6} roughness={0.4} />
+          </mesh>
+          <RooftopSearchlight position={[0, 1.64, 0]} beamTex={beamTex} />
+        </group>
+      );
+
+    // 4 · Bullion Annex — Reinforced sawtooth skylight vault bunker
+    case 4:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[0, 0.4, 0]} castShadow receiveShadow>
+            <boxGeometry args={[1.56, 0.8, 1.36]} />
+            {facadeMat(0.95)}
+          </mesh>
+          <mesh position={[0, 0.84, 0]} castShadow>
+            <boxGeometry args={[1.64, 0.08, 1.44]} />
+            <meshStandardMaterial color={trimColor} roughness={0.65} />
+          </mesh>
+          {/* Triple Sawtooth Skylight Ridges */}
+          {[-0.44, 0, 0.44].map((sx, i) => (
+            <mesh key={i} position={[sx, 0.96, 0]} rotation={[0, 0, 0.28]} castShadow>
+              <boxGeometry args={[0.34, 0.14, 1.1]} />
+              <meshStandardMaterial
+                map={skylightTex.map}
+                emissive={emissiveTint}
+                emissiveMap={skylightTex.emissiveMap}
+                emissiveIntensity={emissiveStrength * 0.7}
+              />
+            </mesh>
+          ))}
+        </group>
+      );
+
+    // 5 · Grand Rotunda — Flagship Beaux-Arts Reserve Bank + 6-column portico + verdigris dome
+    case 5:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[0, 0.5, 0]} castShadow receiveShadow>
+            <boxGeometry args={[1.52, 1.0, 1.52]} />
+            {facadeMat(1.1)}
+          </mesh>
+          {/* Grand Staircase + 6 Columns */}
+          <mesh position={[0, 0.05, 0.86]} receiveShadow>
+            <boxGeometry args={[1.18, 0.1, 0.28]} />
+            <meshStandardMaterial color="#42392f" roughness={0.78} />
+          </mesh>
+          {[-0.45, -0.27, -0.09, 0.09, 0.27, 0.45].map((cx, i) => (
+            <mesh key={i} position={[cx, 0.34, 0.82]} castShadow>
+              <cylinderGeometry args={[0.036, 0.044, 0.58, 10]} />
+              <meshStandardMaterial color="#594e3f" roughness={0.65} />
+            </mesh>
+          ))}
+          <mesh position={[0, 0.66, 0.82]} castShadow>
+            <boxGeometry args={[1.14, 0.09, 0.24]} />
+            <meshStandardMaterial color={trimColor} roughness={0.62} />
+          </mesh>
+          <mesh position={[0, 1.04, 0]} castShadow>
+            <boxGeometry args={[1.6, 0.09, 1.6]} />
+            <meshStandardMaterial color={trimColor} roughness={0.6} />
+          </mesh>
+          <mesh position={[0, 1.18, 0]} castShadow>
+            <cylinderGeometry args={[0.6, 0.62, 0.22, 24]} />
+            <meshStandardMaterial color="#3b342b" roughness={0.68} />
+          </mesh>
+          <mesh position={[0, 1.29, 0]} castShadow>
+            <sphereGeometry args={[0.58, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />
+            <meshStandardMaterial color="#2e4a42" roughness={0.44} metalness={0.5} />
+          </mesh>
+          {/* Gold Cupola Lantern */}
+          <mesh position={[0, 1.94, 0]}>
+            <cylinderGeometry args={[0.09, 0.11, 0.16, 12]} />
+            <meshStandardMaterial color="#d6b672" emissive="#d6b672" emissiveIntensity={0.65} metalness={0.8} roughness={0.2} />
+          </mesh>
+        </group>
+      );
+
+    // 6 · Ledger Archive — Mansard-roofed classical hall with brass cresting
+    case 6:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[0, 0.38, 0]} castShadow receiveShadow>
+            <boxGeometry args={[1.56, 0.76, 1.24]} />
+            {facadeMat()}
+          </mesh>
+          {/* Tapered Slate Mansard Roof */}
+          <mesh position={[0, 0.92, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+            <cylinderGeometry args={[0.72, 1.04, 0.34, 4]} />
+            <meshStandardMaterial color="#2a2d30" roughness={0.72} metalness={0.25} />
+          </mesh>
+          {/* Brass Ridge Crest */}
+          <mesh position={[0, 1.12, 0]}>
+            <boxGeometry args={[0.88, 0.06, 0.06]} />
+            <meshStandardMaterial color="#c4a35d" metalness={0.8} roughness={0.25} />
+          </mesh>
+        </group>
+      );
+
+    // 7 · Armored Depot — Triple recessed garage bays + rooftop jib crane
+    case 7:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[0, 0.32, 0]} castShadow receiveShadow>
+            <boxGeometry args={[1.54, 0.64, 1.4]} />
+            {facadeMat(0.85)}
+          </mesh>
+          {/* 3 Dark Armored Vehicle Bay Doors */}
+          {[-0.44, 0, 0.44].map((bx, i) => (
+            <mesh key={i} position={[bx, 0.2, 0.71]}>
+              <boxGeometry args={[0.3, 0.36, 0.03]} />
+              <meshStandardMaterial color="#161412" metalness={0.6} roughness={0.5} />
+            </mesh>
+          ))}
+          <mesh position={[0, 0.67, 0]} castShadow>
+            <boxGeometry args={[1.6, 0.07, 1.46]} />
+            <meshStandardMaterial color={trimColor} roughness={0.7} />
+          </mesh>
+          {/* Rooftop Jib Crane */}
+          <mesh position={[0.35, 0.9, -0.25]} castShadow>
+            <cylinderGeometry args={[0.04, 0.05, 0.42, 8]} />
+            <meshStandardMaterial color="#7d6437" metalness={0.7} roughness={0.35} />
+          </mesh>
+          <mesh position={[0.1, 1.06, -0.25]} rotation={[0, 0, 0.25]} castShadow>
+            <boxGeometry args={[0.62, 0.05, 0.05]} />
+            <meshStandardMaterial color="#7d6437" metalness={0.7} roughness={0.35} />
+          </mesh>
+        </group>
+      );
+
+    // 8 · Mint Foundry — Industrial smokestack + furnace vent + wooden water tower
+    case 8:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[0, 0.36, 0]} castShadow receiveShadow>
+            <boxGeometry args={[1.52, 0.72, 1.42]} />
+            {facadeMat(0.95)}
+          </mesh>
+          <mesh position={[0, 0.75, 0]} castShadow>
+            <boxGeometry args={[1.58, 0.07, 1.48]} />
+            <meshStandardMaterial color={trimColor} roughness={0.75} />
+          </mesh>
+          {/* Tall Foundry Smokestack */}
+          <mesh position={[0.48, 1.38, -0.42]} castShadow>
+            <cylinderGeometry args={[0.09, 0.14, 1.24, 12]} />
+            <meshStandardMaterial color="#362c24" roughness={0.88} />
+          </mesh>
+          {/* Warm Furnace Glow Vent */}
+          <mesh position={[0.48, 2.01, -0.42]}>
+            <cylinderGeometry args={[0.07, 0.07, 0.03, 10]} />
+            <meshBasicMaterial color="#ff8c38" toneMapped={false} />
+          </mesh>
+          <RooftopWaterTower position={[-0.42, 0.78, -0.35]} />
+        </group>
+      );
+
+    // 9 · Director's Wing — Luxury stepped penthouse + illuminated rooftop pergola terrace
+    case 9:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[0, 0.48, 0]} castShadow receiveShadow>
+            <boxGeometry args={[1.48, 0.96, 1.44]} />
+            {facadeMat(1.05)}
+          </mesh>
+          <mesh position={[0, 1.0, 0]} castShadow>
+            <boxGeometry args={[1.54, 0.08, 1.5]} />
+            <meshStandardMaterial color={trimColor} roughness={0.6} />
+          </mesh>
+          {/* Penthouse Suite */}
+          <mesh position={[-0.18, 1.24, -0.18]} castShadow receiveShadow>
+            <boxGeometry args={[0.88, 0.44, 0.88]} />
+            {facadeMat(1.15)}
+          </mesh>
+          {/* Rooftop Garden Planters */}
+          <mesh position={[0.42, 1.1, 0.42]}>
+            <boxGeometry args={[0.34, 0.14, 0.34]} />
+            <meshStandardMaterial color="#263624" roughness={0.92} />
+          </mesh>
+          <mesh position={[0.42, 1.1, -0.35]}>
+            <boxGeometry args={[0.32, 0.14, 0.32]} />
+            <meshStandardMaterial color="#263624" roughness={0.92} />
+          </mesh>
+        </group>
+      );
+
+    // 10 · Vault Conservatory — Barrel-vaulted glass-and-iron atrium roof
+    case 10:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[0, 0.34, 0]} castShadow receiveShadow>
+            <boxGeometry args={[1.54, 0.68, 1.38]} />
+            {facadeMat(0.95)}
+          </mesh>
+          {/* Barrel-Vaulted Glass Conservatory Roof */}
+          <mesh position={[0, 0.68, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+            <cylinderGeometry args={[0.56, 0.56, 1.38, 18, 1, false, 0, Math.PI]} />
+            <meshStandardMaterial
+              map={skylightTex.map}
+              emissive={emissiveTint}
+              emissiveMap={skylightTex.emissiveMap}
+              emissiveIntensity={emissiveStrength * 0.78}
+              roughness={0.25}
+              metalness={0.45}
+            />
+          </mesh>
+        </group>
+      );
+
+    // 11 · Guard Barracks — U-shaped fortified courtyard + brass flagpole
+    case 11:
+      return (
+        <group position={[0, 0.09, 0]}>
+          {/* Back Wing */}
+          <mesh position={[0, 0.38, -0.44]} castShadow receiveShadow>
+            <boxGeometry args={[1.52, 0.76, 0.52]} />
+            {facadeMat()}
+          </mesh>
+          {/* Left & Right Wings */}
+          <mesh position={[-0.52, 0.38, 0.22]} castShadow receiveShadow>
+            <boxGeometry args={[0.48, 0.76, 0.92]} />
+            {facadeMat()}
+          </mesh>
+          <mesh position={[0.52, 0.38, 0.22]} castShadow receiveShadow>
+            <boxGeometry args={[0.48, 0.76, 0.92]} />
+            {facadeMat()}
+          </mesh>
+          {/* Courtyard Flagpole */}
+          <mesh position={[0, 0.68, 0.24]}>
+            <cylinderGeometry args={[0.015, 0.025, 1.36, 8]} />
+            <meshStandardMaterial color="#d6b672" metalness={0.85} roughness={0.25} />
+          </mesh>
+          <mesh position={[0.14, 1.24, 0.24]}>
+            <boxGeometry args={[0.26, 0.14, 0.02]} />
+            <meshStandardMaterial color="#8f2d2d" roughness={0.8} />
+          </mesh>
+        </group>
+      );
+
+    // 12 · West Courtyard — Cloistered square colonnade around a glowing inner sunken court
+    case 12:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[0, 0.3, -0.52]} castShadow receiveShadow>
+            <boxGeometry args={[1.52, 0.6, 0.42]} />
+            {facadeMat(0.9)}
+          </mesh>
+          <mesh position={[0, 0.3, 0.52]} castShadow receiveShadow>
+            <boxGeometry args={[1.52, 0.6, 0.42]} />
+            {facadeMat(0.9)}
+          </mesh>
+          <mesh position={[-0.55, 0.3, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.42, 0.6, 0.68]} />
+            {facadeMat(0.9)}
+          </mesh>
+          <mesh position={[0.55, 0.3, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.42, 0.6, 0.68]} />
+            {facadeMat(0.9)}
+          </mesh>
+          {/* Inner Courtyard Fountain */}
+          <mesh position={[0, 0.08, 0]}>
+            <cylinderGeometry args={[0.22, 0.26, 0.14, 14]} />
+            <meshStandardMaterial color="#4a4033" roughness={0.65} />
+          </mesh>
+          <mesh position={[0, 0.16, 0]}>
+            <cylinderGeometry args={[0.14, 0.14, 0.03, 12]} />
+            <meshBasicMaterial color={emissiveTint} />
+          </mesh>
+        </group>
+      );
+
+    // 13 · Clocktower Hall — Iconic tall Art-Deco Clocktower with 4 glowing circular clock faces!
+    case 13:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[0, 0.44, 0]} castShadow receiveShadow>
+            <boxGeometry args={[1.44, 0.88, 1.44]} />
+            {facadeMat()}
+          </mesh>
+          <mesh position={[0, 1.38, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.84, 1.06, 0.84]} />
+            {facadeMat(0.95)}
+          </mesh>
+          {/* 4 Glowing Circular Art-Deco Clock Faces */}
+          {[
+            [0, 1.66, 0.43, 0, 0],
+            [0, 1.66, -0.43, 0, Math.PI],
+            [0.43, 1.66, 0, 0, Math.PI / 2],
+            [-0.43, 1.66, 0, 0, -Math.PI / 2],
+          ].map(([cx, cy, cz, rx, ry], idx) => (
+            <mesh key={idx} position={[cx, cy, cz]} rotation={[rx, ry, 0]}>
+              <circleGeometry args={[0.22, 20]} />
+              <meshBasicMaterial color="#ffe5ab" toneMapped={false} />
+            </mesh>
+          ))}
+          {/* Pyramidal Copper Roof + Spire */}
+          <mesh position={[0, 2.18, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+            <coneGeometry args={[0.64, 0.56, 4]} />
+            <meshStandardMaterial color="#2f453e" roughness={0.48} metalness={0.45} />
+          </mesh>
+          <mesh position={[0, 2.6, 0]}>
+            <cylinderGeometry args={[0.015, 0.03, 0.34, 8]} />
+            <meshStandardMaterial color="#d6b672" emissive="#d6b672" emissiveIntensity={0.5} />
+          </mesh>
+        </group>
+      );
+
+    // 14 · Loading Dock — Asymmetric freight depot + bullion crates + water tower
+    case 14:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[-0.14, 0.34, -0.1]} castShadow receiveShadow>
+            <boxGeometry args={[1.24, 0.68, 1.24]} />
+            {facadeMat(0.9)}
+          </mesh>
+          {/* Cantilevered Loading Canopy */}
+          <mesh position={[0.54, 0.36, 0.1]} castShadow>
+            <boxGeometry args={[0.38, 0.06, 1.05]} />
+            <meshStandardMaterial color={darkMetal} metalness={0.6} roughness={0.4} />
+          </mesh>
+          {/* Stacked Crates on Dock */}
+          <mesh position={[0.56, 0.12, 0.25]} castShadow>
+            <boxGeometry args={[0.22, 0.22, 0.22]} />
+            <meshStandardMaterial color="#705434" roughness={0.85} />
+          </mesh>
+          <mesh position={[0.56, 0.1, -0.05]} castShadow>
+            <boxGeometry args={[0.18, 0.18, 0.24]} />
+            <meshStandardMaterial color="#5c4429" roughness={0.85} />
+          </mesh>
+          <RooftopWaterTower position={[-0.4, 0.68, -0.35]} />
+        </group>
+      );
+
+    // 15 · South Checkpost — Fortified checkpoint pavilion + security barrier arm
+    default:
+      return (
+        <group position={[0, 0.09, 0]}>
+          <mesh position={[0, 0.34, -0.12]} castShadow receiveShadow>
+            <boxGeometry args={[1.44, 0.68, 1.08]} />
+            {facadeMat(0.95)}
+          </mesh>
+          {/* Overhanging Guard Canopy */}
+          <mesh position={[0, 0.72, 0.08]} castShadow>
+            <boxGeometry args={[1.56, 0.09, 1.48]} />
+            <meshStandardMaterial color={trimColor} roughness={0.62} />
+          </mesh>
+          <mesh position={[0, 0.8, -0.12]}>
+            <boxGeometry args={[1.1, 0.04, 0.82]} />
+            <meshStandardMaterial color={roofColor} roughness={0.9} />
+          </mesh>
+          {/* Striped Security Barrier Arm */}
+          <mesh position={[-0.45, 0.16, 0.68]} castShadow>
+            <boxGeometry args={[0.14, 0.3, 0.14]} />
+            <meshStandardMaterial color="#3b332a" roughness={0.7} />
+          </mesh>
+          <mesh position={[0.08, 0.24, 0.68]} castShadow>
+            <boxGeometry args={[0.96, 0.045, 0.045]} />
+            <meshStandardMaterial color="#c74646" roughness={0.5} />
+          </mesh>
+          <BlinkingBeacon position={[-0.45, 0.35, 0.68]} color="#f2b252" />
+        </group>
+      );
+  }
+}
+
 function CompoundBuilding({
   pos,
   facade,
   courtyardTex,
   skylightTex,
+  beamTex,
   shadowTex,
   isSelected,
   quadrantStatus,
@@ -160,6 +705,7 @@ function CompoundBuilding({
   facade: FacadeTextureSet;
   courtyardTex: { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture };
   skylightTex: { map: THREE.CanvasTexture; emissiveMap: THREE.CanvasTexture };
+  beamTex: THREE.CanvasTexture;
   shadowTex: THREE.CanvasTexture;
   isSelected: boolean;
   quadrantStatus: "hit" | "miss" | null;
@@ -173,7 +719,6 @@ function CompoundBuilding({
   const pinRef = useRef<THREE.Group>(null);
   const outlineRef = useRef<THREE.LineSegments>(null);
   const [x, z] = sectorToXZ(pos);
-  const archetype = BUILDING_ARCHETYPES[pos];
   const name = BUILDING_NAMES[pos];
 
   const isHighlighted = isSelected || hovered || inHoverQuadrant || inHoverLine;
@@ -233,7 +778,7 @@ function CompoundBuilding({
 
   useFrame((state, delta) => {
     if (pinRef.current) {
-      const targetY = 2.05 + Math.sin(state.clock.elapsedTime * 2.1 + pos) * 0.06;
+      const targetY = 2.15 + Math.sin(state.clock.elapsedTime * 2.1 + pos) * 0.06;
       pinRef.current.position.y = THREE.MathUtils.damp(pinRef.current.position.y, targetY, 6, delta);
       pinRef.current.rotation.y += delta * 0.85;
     }
@@ -244,8 +789,7 @@ function CompoundBuilding({
     }
   });
 
-  const roofColor = "#2a2520";
-  const trimColor = "#4e4437";
+  const labelHeight = pos === 2 || pos === 13 ? 3.1 : pos === 5 ? 2.55 : 2.25;
 
   return (
     <group
@@ -264,13 +808,11 @@ function CompoundBuilding({
         document.body.style.cursor = "auto";
       }}
     >
-      {/* Contact Shadow */}
       <mesh position={[0, 0.014, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[LOT_SIZE + 0.55, LOT_SIZE + 0.55]} />
         <meshBasicMaterial map={shadowTex} transparent opacity={0.78} depthWrite={false} />
       </mesh>
 
-      {/* Textured Art-Deco Limestone Courtyard Plinth */}
       <mesh position={[0, 0.045, 0]} receiveShadow>
         <boxGeometry args={[LOT_SIZE, 0.09, LOT_SIZE]} />
         <meshStandardMaterial
@@ -282,21 +824,6 @@ function CompoundBuilding({
         />
       </mesh>
 
-      {/* Courtyard Corner Hedges on select lots */}
-      {pos % 3 === 0 && (
-        <>
-          <mesh position={[-0.86, 0.14, 0.86]} castShadow>
-            <boxGeometry args={[0.22, 0.12, 0.22]} />
-            <meshStandardMaterial color="#1f291e" roughness={0.95} />
-          </mesh>
-          <mesh position={[0.86, 0.14, 0.86]} castShadow>
-            <boxGeometry args={[0.22, 0.12, 0.22]} />
-            <meshStandardMaterial color="#1f291e" roughness={0.95} />
-          </mesh>
-        </>
-      )}
-
-      {/* Champagne-Gold Lot Outline */}
       <lineSegments ref={outlineRef} geometry={LOT_EDGES_GEO} position={[0, 0.1, 0]}>
         <lineBasicMaterial
           color={lotOutlineColor}
@@ -306,197 +833,19 @@ function CompoundBuilding({
         />
       </lineSegments>
 
-      {/* Building Archetypes with Bump-Mapped Limestone Facades */}
-      {archetype === "rotunda" && (
-        <group position={[0, 0.09, 0]}>
-          <mesh position={[0, 0.48, 0]} castShadow receiveShadow>
-            <boxGeometry args={[1.48, 0.96, 1.48]} />
-            <meshStandardMaterial
-              map={facade.map}
-              roughnessMap={facade.roughnessMap}
-              bumpMap={facade.bumpMap}
-              bumpScale={0.045}
-              emissive={emissiveTint}
-              emissiveMap={facade.emissiveMap}
-              emissiveIntensity={emissiveStrength}
-              roughness={0.82}
-              metalness={0.14}
-            />
-          </mesh>
-          {/* Classical Entrance Portico + Steps */}
-          <mesh position={[0, 0.04, 0.82]} receiveShadow>
-            <boxGeometry args={[0.96, 0.08, 0.26]} />
-            <meshStandardMaterial color="#3c342b" roughness={0.8} />
-          </mesh>
-          {[-0.36, -0.12, 0.12, 0.36].map((cx, i) => (
-            <mesh key={i} position={[cx, 0.3, 0.78]} castShadow>
-              <cylinderGeometry args={[0.042, 0.048, 0.56, 10]} />
-              <meshStandardMaterial color="#514638" roughness={0.68} metalness={0.15} />
-            </mesh>
-          ))}
-          <mesh position={[0, 0.6, 0.78]} castShadow>
-            <boxGeometry args={[0.94, 0.08, 0.24]} />
-            <meshStandardMaterial color={trimColor} roughness={0.65} />
-          </mesh>
-          {/* Cornice & Oxidized Copper Dome */}
-          <mesh position={[0, 0.99, 0]} castShadow>
-            <boxGeometry args={[1.56, 0.09, 1.56]} />
-            <meshStandardMaterial color={trimColor} roughness={0.62} metalness={0.25} />
-          </mesh>
-          <mesh position={[0, 1.12, 0]} castShadow>
-            <cylinderGeometry args={[0.58, 0.6, 0.2, 24]} />
-            <meshStandardMaterial color="#38322a" roughness={0.7} />
-          </mesh>
-          <mesh position={[0, 1.22, 0]} castShadow>
-            <sphereGeometry args={[0.56, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />
-            <meshStandardMaterial color="#2f453e" roughness={0.46} metalness={0.48} />
-          </mesh>
-          <mesh position={[0, 1.88, 0]}>
-            <cylinderGeometry args={[0.018, 0.036, 0.24, 8]} />
-            <meshStandardMaterial
-              color="#d6b672"
-              emissive="#d6b672"
-              emissiveIntensity={0.45}
-              metalness={0.8}
-              roughness={0.25}
-            />
-          </mesh>
-        </group>
-      )}
+      <BuildingArchitecture
+        pos={pos}
+        facade={facade}
+        skylightTex={skylightTex}
+        beamTex={beamTex}
+        emissiveTint={emissiveTint}
+        emissiveStrength={emissiveStrength}
+      />
 
-      {archetype === "deco-tower" && (
-        <group position={[0, 0.09, 0]}>
-          <mesh position={[0, 0.52, 0]} castShadow receiveShadow>
-            <boxGeometry args={[1.42, 1.04, 1.42]} />
-            <meshStandardMaterial
-              map={facade.map}
-              roughnessMap={facade.roughnessMap}
-              bumpMap={facade.bumpMap}
-              bumpScale={0.045}
-              emissive={emissiveTint}
-              emissiveMap={facade.emissiveMap}
-              emissiveIntensity={emissiveStrength}
-              roughness={0.8}
-              metalness={0.16}
-            />
-          </mesh>
-          <mesh position={[0, 1.06, 0]} castShadow>
-            <boxGeometry args={[1.48, 0.07, 1.48]} />
-            <meshStandardMaterial color={trimColor} roughness={0.62} metalness={0.28} />
-          </mesh>
-          <mesh position={[0, 1.38, 0]} castShadow receiveShadow>
-            <boxGeometry args={[1.02, 0.62, 1.02]} />
-            <meshStandardMaterial
-              map={facade.map}
-              roughnessMap={facade.roughnessMap}
-              bumpMap={facade.bumpMap}
-              bumpScale={0.04}
-              emissive={emissiveTint}
-              emissiveMap={facade.emissiveMap}
-              emissiveIntensity={emissiveStrength * 1.1}
-              roughness={0.78}
-              metalness={0.18}
-            />
-          </mesh>
-          <mesh position={[0, 1.78, 0]} castShadow>
-            <boxGeometry args={[0.62, 0.24, 0.62]} />
-            <meshStandardMaterial color={trimColor} roughness={0.55} metalness={0.35} />
-          </mesh>
-          <mesh position={[0, 2.15, 0]}>
-            <cylinderGeometry args={[0.014, 0.038, 0.56, 8]} />
-            <meshStandardMaterial
-              color="#d6b672"
-              emissive="#d6b672"
-              emissiveIntensity={0.5}
-              metalness={0.85}
-              roughness={0.2}
-            />
-          </mesh>
-          {/* Rotating telegraph/radar dish on Telegraph Relay (pos 2) */}
-          {pos === 2 && <RotatingRadarDish position={[0.42, 1.09, 0.42]} />}
-        </group>
-      )}
-
-      {archetype === "treasury" && (
-        <group position={[0, 0.09, 0]}>
-          <mesh position={[0, 0.42, 0]} castShadow receiveShadow>
-            <boxGeometry args={[1.56, 0.84, 1.28]} />
-            <meshStandardMaterial
-              map={facade.map}
-              roughnessMap={facade.roughnessMap}
-              bumpMap={facade.bumpMap}
-              bumpScale={0.045}
-              emissive={emissiveTint}
-              emissiveMap={facade.emissiveMap}
-              emissiveIntensity={emissiveStrength}
-              roughness={0.82}
-              metalness={0.14}
-            />
-          </mesh>
-          {/* Raised Parapet Rim */}
-          <mesh position={[0, 0.87, 0]} castShadow>
-            <boxGeometry args={[1.64, 0.09, 1.36]} />
-            <meshStandardMaterial color={trimColor} roughness={0.65} metalness={0.25} />
-          </mesh>
-          <mesh position={[0, 0.92, 0]}>
-            <boxGeometry args={[1.44, 0.03, 1.14]} />
-            <meshStandardMaterial color={roofColor} roughness={0.92} />
-          </mesh>
-          {/* Mullioned Glass Skylight Atrium (textured glass panes, no solid yellow bar!) */}
-          <mesh position={[0, 0.99, 0]} castShadow>
-            <boxGeometry args={[0.88, 0.11, 0.48]} />
-            <meshStandardMaterial
-              map={skylightTex.map}
-              emissive={emissiveTint}
-              emissiveMap={skylightTex.emissiveMap}
-              emissiveIntensity={emissiveStrength * 0.72}
-              roughness={0.3}
-              metalness={0.45}
-            />
-          </mesh>
-        </group>
-      )}
-
-      {archetype === "depot" && (
-        <group position={[0, 0.09, 0]}>
-          <mesh position={[0, 0.34, 0]} castShadow receiveShadow>
-            <boxGeometry args={[1.48, 0.68, 1.42]} />
-            <meshStandardMaterial
-              map={facade.map}
-              roughnessMap={facade.roughnessMap}
-              bumpMap={facade.bumpMap}
-              bumpScale={0.045}
-              emissive={emissiveTint}
-              emissiveMap={facade.emissiveMap}
-              emissiveIntensity={emissiveStrength * 0.9}
-              roughness={0.85}
-              metalness={0.16}
-            />
-          </mesh>
-          <mesh position={[0, 0.71, 0]} castShadow>
-            <boxGeometry args={[1.54, 0.07, 1.48]} />
-            <meshStandardMaterial color={trimColor} roughness={0.7} />
-          </mesh>
-          <mesh position={[-0.22, 0.79, 0.12]} castShadow>
-            <boxGeometry args={[0.76, 0.1, 0.72]} />
-            <meshStandardMaterial color="#363029" roughness={0.65} metalness={0.38} />
-          </mesh>
-          <mesh position={[0.38, 0.84, -0.32]} castShadow>
-            <boxGeometry args={[0.34, 0.2, 0.34]} />
-            <meshStandardMaterial color="#42392f" roughness={0.72} metalness={0.25} />
-          </mesh>
-          {/* Classic 1930s Water Tower on Mint Foundry (8) and Loading Dock (14) */}
-          {(pos === 8 || pos === 14) && <RooftopWaterTower position={[-0.42, 0.75, -0.4]} />}
-          {/* Sweeping Rooftop Searchlight on East Watchtower (3) */}
-          {pos === 3 && <RooftopSearchlight position={[0.38, 0.94, -0.32]} />}
-        </group>
-      )}
-
-      {/* Smoothly Floating Diegetic Map Pin */}
       {(quadrantStatus === "hit" || architectTag || isSelected) && (
         <group>
-          <mesh position={[0, 1.65, 0]}>
-            <cylinderGeometry args={[0.012, 0.012, 0.65, 8]} />
+          <mesh position={[0, 1.72, 0]}>
+            <cylinderGeometry args={[0.012, 0.012, 0.72, 8]} />
             <meshBasicMaterial
               color={
                 architectTag === "laser"
@@ -509,7 +858,7 @@ function CompoundBuilding({
               }
             />
           </mesh>
-          <group ref={pinRef} position={[0, 2.05, 0]}>
+          <group ref={pinRef} position={[0, 2.15, 0]}>
             <mesh>
               <octahedronGeometry args={[0.12, 0]} />
               <meshStandardMaterial
@@ -541,10 +890,9 @@ function CompoundBuilding({
         </group>
       )}
 
-      {/* In-World Building Callout Card */}
       {(isHighlighted || thermalHeat > 0 || architectTag) && (
         <Html
-          position={[0, archetype === "deco-tower" ? 2.65 : 2.3, 0]}
+          position={[0, labelHeight, 0]}
           center
           distanceFactor={15}
           style={{ pointerEvents: "none" }}
@@ -579,7 +927,6 @@ function CompoundBuilding({
   );
 }
 
-// Perimeter Stone Wall + 4 Art-Deco Compound Entry Gates
 function CompoundPerimeterWalls() {
   const half = 6.95;
   const wallH = 0.28;
@@ -594,7 +941,6 @@ function CompoundPerimeterWalls() {
 
   return (
     <group>
-      {/* Wall segments split around the 4 cardinal entry gates */}
       {[
         [-3.85, -half, segLen, 0.14],
         [3.85, -half, segLen, 0.14],
@@ -611,7 +957,6 @@ function CompoundPerimeterWalls() {
         </mesh>
       ))}
 
-      {/* 4 Art-Deco Gatehouses with warm brass pillar lanterns */}
       {gatePositions.map((g, i) => (
         <group key={i} position={g.pos} rotation={[0, g.rotY, 0]}>
           {[-0.85, 0.85].map((px, j) => (
@@ -632,7 +977,6 @@ function CompoundPerimeterWalls() {
   );
 }
 
-// Central Art-Deco Roundabout Monument at [0, 0, 0]
 function CentralPlazaMonument({ glowTex }: { glowTex: THREE.CanvasTexture }) {
   return (
     <group position={[0, 0.02, 0]}>
@@ -662,7 +1006,6 @@ function CentralPlazaMonument({ glowTex }: { glowTex: THREE.CanvasTexture }) {
   );
 }
 
-// Parked Vintage Noir Sedan along compound curb
 function ParkedSedan({
   position,
   rotY,
@@ -692,7 +1035,6 @@ function ParkedSedan({
   );
 }
 
-// Distant moody city skyline silhouettes softly fading into nocturnal horizon fog
 function DistantCityBlocks() {
   const blocks = useMemo<[number, number, number, number, number][]>(
     () => [
@@ -1053,7 +1395,6 @@ function ReserveCompound(props: VaultScene3DProps) {
 
   return (
     <group>
-      {/* Expansive Nocturnal Terrain */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} receiveShadow>
         <planeGeometry args={[76, 76]} />
         <meshStandardMaterial
@@ -1064,13 +1405,11 @@ function ReserveCompound(props: VaultScene3DProps) {
         />
       </mesh>
 
-      {/* Compound Asphalt Yard */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.002, 0]} receiveShadow>
         <planeGeometry args={[13.9, 13.9]} />
         <meshStandardMaterial color="#151311" roughness={0.85} metalness={0.12} />
       </mesh>
 
-      {/* Extended North-South & East-West Textured City Avenues */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]} receiveShadow>
         <planeGeometry args={[1.05, 36]} />
         <meshStandardMaterial
@@ -1090,21 +1429,14 @@ function ReserveCompound(props: VaultScene3DProps) {
         />
       </mesh>
 
-      {/* Central Art-Deco Roundabout Monument */}
       <CentralPlazaMonument glowTex={lampGlow} />
-
-      {/* Perimeter Stone Walls & 4 Art-Deco Gatehouses */}
       <CompoundPerimeterWalls />
-
-      {/* Distant Moody City Skyline Silhouettes */}
       <DistantCityBlocks />
 
-      {/* Parked Vintage Noir Sedans along compound perimeter */}
       <ParkedSedan position={[-5.7, 0, -2.2]} rotY={0} shadowTex={shadowTex} color="#1a1f24" />
       <ParkedSedan position={[5.7, 0, 2.4]} rotY={Math.PI} shadowTex={shadowTex} color="#261c1a" />
       <ParkedSedan position={[-2.1, 0, 5.7]} rotY={Math.PI / 2} shadowTex={shadowTex} color="#1b221e" />
 
-      {/* 16 Architectural Reserve Buildings */}
       {sectors.map((pos) => {
         const row = Math.floor(pos / 4);
         const col = pos % 4;
@@ -1131,6 +1463,7 @@ function ReserveCompound(props: VaultScene3DProps) {
             facade={facades[pos % facades.length]}
             courtyardTex={courtyardTex}
             skylightTex={skylightTex}
+            beamTex={beamTex}
             shadowTex={shadowTex}
             isSelected={mode === "crew" && selectedSector === pos}
             quadrantStatus={qStatus}
@@ -1143,20 +1476,15 @@ function ReserveCompound(props: VaultScene3DProps) {
         );
       })}
 
-      {/* Silky Streetlamps */}
       {lamps.map((p, idx) => (
         <StreetLamp key={idx} position={p} glowTex={lampGlow} />
       ))}
 
-      {/* Layered Organic Estate Trees */}
       {trees.map(([tx, ty, tz, sc], idx) => (
         <EstateTree key={idx} position={[tx, ty, tz]} scale={sc} shadowTex={shadowTex} />
       ))}
 
-      {/* Smooth-Cornering Armored Patrol Car */}
       <ArmoredPatrolCar beamTex={beamTex} shadowTex={shadowTex} />
-
-      {/* Recon Sweep & Breach Burst */}
       <ScanningSweep pulse={scanPulse} />
       <BreachBeaconBurst flash={breachFlash} />
     </group>
@@ -1180,7 +1508,6 @@ export const VaultScene3D: React.FC<VaultScene3DProps> = (props) => {
         <color attach="background" args={["#151311"]} />
         <fog attach="fog" args={["#151311", 20, 46]} />
 
-        {/* Balanced Moonlit Noir Three-Point Lighting */}
         <hemisphereLight args={["#9fb2c7", "#231c15", 0.54]} />
         <directionalLight
           position={[13, 20, 10]}
