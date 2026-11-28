@@ -1,4 +1,5 @@
 export const SYPHON_CREDIT_ABI = [
+  "error ERC7984UnauthorizedSpender(address holder,address spender)",
   "function name() view returns (string)",
   "function symbol() view returns (string)",
   "function FAUCET_AMOUNT() view returns (uint64)",
@@ -10,6 +11,18 @@ export const SYPHON_CREDIT_ABI = [
 ] as const;
 
 export const SYPHON_VAULT_ABI = [
+  "error InvalidVault()",
+  "error NotArchitect()",
+  "error InvalidSession()",
+  "error NotSessionCrew()",
+  "error SessionAlreadyResolved()",
+  "error NoIntelRemaining()",
+  "error InvalidCoordinate()",
+  "error InvalidEntryFee()",
+  "function topUpVault(uint256 vaultId,bytes32 encAmount,bytes proof)",
+  "function deactivateVault(uint256 vaultId)",
+  "function getVaultCount() view returns (uint256)",
+  "function getVaultBatch(uint256 firstId,uint256 limit) view returns (tuple(uint256 id,address architect,string codename,uint8 tier,uint64 entryFee,bool isSyndicate,bool active,uint32 totalAttempts,bytes32 breachesHandle,bytes32 bountyHandle)[])",
   "function nextVaultId() view returns (uint256)",
   "function nextSessionId() view returns (uint256)",
   "function createVault(string codename, uint8 tier, uint64 entryFee, bytes32 encBounty, bytes32 encVaultPos, bytes32 encDecoyPos, bytes32 encLaser1Pos, bytes32 encLaser2Pos, bytes inputProof) external returns (uint256)",

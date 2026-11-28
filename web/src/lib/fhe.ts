@@ -1,20 +1,35 @@
-import type { Signer } from "ethers";
+import type { Eip1193Provider, Signer } from "ethers";
+import type { FhevmInstance } from "@zama-fhe/relayer-sdk/web";
 
-// Lazy-loaded Zama Relayer SDK instance so Simulation Mode works instantaneously without blocking WASM boot
-let cachedInstance: any = null;
+let cachedInstance: Promise<FhevmInstance> | undefined;
+let cachedWallet: Eip1193Provider | undefined;
 
-export async function getFheInstance(): Promise<any> {
-  if (cachedInstance) return cachedInstance;
-  const sdk: any = await import("@zama-fhe/relayer-sdk/web");
-  if (typeof sdk.initSDK === "function") {
-    await sdk.initSDK();
+export function injectedWallet(): Eip1193Provider {
+  const wallet = (window as Window & { ethereum?: Eip1193Provider }).ethereum;
+  if (!wallet) throw new Error("Connect an Ethereum wallet to play on Sepolia.");
+  return wallet;
+}
+
+export async function getFheInstance(): Promise<FhevmInstance> {
+  const network = injectedWallet();
+  if (BigInt(await network.request({ method: "eth_chainId" })) !== 11155111n)
+    throw new Error("Switch your wallet to Sepolia to use encrypted game data.");
+  if (!cachedInstance || cachedWallet !== network) {
+    cachedWallet = network;
+    cachedInstance = import("@zama-fhe/relayer-sdk/web").then(async sdk => {
+      await sdk.initSDK();
+      return sdk.createInstance({ ...sdk.SepoliaConfig, network });
+    }).catch(error => {
+      if (cachedWallet === network) cachedInstance = undefined;
+      throw error;
+    });
   }
-  const config = {
-    ...sdk.SepoliaConfig,
-    network: (window as any).ethereum,
-  };
-  cachedInstance = await sdk.createInstance(config);
   return cachedInstance;
+}
+
+export async function encryptTopUp(vaultAddress: string, architect: string, amount: bigint) {
+  const instance = await getFheInstance();
+  return instance.createEncryptedInput(vaultAddress, architect).add64(amount).encrypt();
 }
 
 export async function encryptVaultInputs(
@@ -57,8 +72,8 @@ export async function userDecryptHandle(
   const instance = await getFheInstance();
   const userAddress = await signer.getAddress();
   const keypair = instance.generateKeypair();
-  const startTimestamp = Math.floor(Date.now() / 1000).toString();
-  const durationDays = "1";
+  const startTimestamp = Math.floor(Date.now() / 1000);
+  const durationDays = 1;
   const contractAddresses = [contractAddress];
 
   const eip712 = instance.createEIP712(
@@ -70,7 +85,7 @@ export async function userDecryptHandle(
 
   const signature = await signer.signTypedData(
     eip712.domain,
-    { UserDecryptRequestVerification: eip712.types.UserDecryptRequestVerification },
+    { UserDecryptRequestVerification: [...eip712.types.UserDecryptRequestVerification] },
     eip712.message
   );
 
@@ -85,5 +100,8 @@ export async function userDecryptHandle(
     durationDays
   );
 
-  return results[handle];
+  const value = Object.entries(results).find(([key]) => key.toLowerCase() === handle.toLowerCase())?.[1];
+  if (typeof value !== "bigint" && typeof value !== "boolean")
+    throw new Error("The relayer returned no numeric or boolean value for this handle.");
+  return value;
 }

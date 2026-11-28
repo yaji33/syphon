@@ -37,7 +37,7 @@ export function createInitialSimVaults(): VaultItem[] {
     const vaultPos = randSector();
     const decoyPos = randSector(vaultPos);
     const laser1Pos = randSector();
-    const laser2Pos = randSector(laser1Pos);
+    const laser2Pos = randSector();
     return {
       id: s.id,
       architect: "0xSYNDICATE...FHE",
@@ -58,6 +58,34 @@ export function createInitialSimVaults(): VaultItem[] {
       },
     };
   });
+}
+
+function architectStash(vault: VaultItem, architect: string) {
+  if (!vault.active || !vault._simSecret) throw new Error("This simulated vault is unavailable.");
+  if (vault.architect.toLowerCase() !== architect.toLowerCase())
+    throw new Error("Only the vault Architect can change its bounty.");
+  return vault._simSecret;
+}
+
+/** Amount and balance use human cSYP, like the rest of the simulator. */
+export function simTopUpVault(vault: VaultItem, architect: string, amount: number, balance: number) {
+  const stash = architectStash(vault, architect);
+  const units = Math.round(amount * 1_000_000);
+  if (!Number.isSafeInteger(units) || units < 0) throw new Error("Invalid top-up amount.");
+  const received = units <= Math.round(balance * 1_000_000) ? units : 0;
+  const bounty = (Math.round(stash.bounty * 1_000_000) + received) / 1_000_000;
+  return {
+    vault: { ...vault, bountyHandle: fakeHandle(), _simSecret: { ...stash, bounty } },
+    debited: received / 1_000_000,
+  };
+}
+
+export function simDeactivateVault(vault: VaultItem, architect: string) {
+  const stash = architectStash(vault, architect);
+  return {
+    vault: { ...vault, active: false, bountyHandle: fakeHandle(), _simSecret: { ...stash, bounty: 0 } },
+    refund: stash.bounty,
+  };
 }
 
 export function simRunSignalPing(vault: VaultItem, quadrant: number): ReconClue {
@@ -105,14 +133,20 @@ export function simExecuteBreach(
   const secret = vault._simSecret!;
   const guardPos = session._simGuardPos ?? 0;
 
+  if (!vault.active) return { outcome: 0, payout: vault.entryFee, syphoned: 0 };
+  targetPos &= 15;
+  const vaultPos = secret.vaultPos & 15;
+  const rawDecoy = secret.decoyPos & 15;
+  const decoy = rawDecoy === vaultPos ? (rawDecoy + 1) & 15 : rawDecoy;
+
   const hitGuard = targetPos === guardPos;
   const guardBlocked = hitGuard && tool !== 2;
 
   const hitLaser = targetPos === secret.laser1Pos || targetPos === secret.laser2Pos;
   const laserBlocked = hitLaser && tool !== 1;
 
-  const hitVault = targetPos === secret.vaultPos;
-  const hitDecoy = targetPos === secret.decoyPos;
+  const hitVault = targetPos === vaultPos;
+  const hitDecoy = targetPos === decoy;
   const decoySpoofed = hitDecoy && tool === 3;
 
   let outcome: OutcomeCode = 5;
@@ -125,7 +159,7 @@ export function simExecuteBreach(
   let syphoned = 0;
   let payout = 0;
   if (outcome === 6) {
-    syphoned = Math.floor(secret.bounty / 2);
+    syphoned = Math.floor(Math.round(secret.bounty * 1_000_000) / 2) / 1_000_000;
     payout = syphoned + vault.entryFee;
   } else if (outcome === 4) {
     payout = vault.entryFee;
