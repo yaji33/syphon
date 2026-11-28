@@ -1,3 +1,4 @@
+import { rejects } from "node:assert/strict";
 import { expect } from "chai";
 import { ethers, fhevm } from "hardhat";
 import { FhevmType } from "@fhevm/hardhat-plugin";
@@ -41,7 +42,7 @@ describe("SYPHON — SyphonCredit & SyphonVault (FHEVM)", function () {
   });
 
   it("creates an encrypted custom vault, runs private recon scans, and cracks the vault", async function () {
-    const { architect, crew, credit, vault, creditAddress, vaultAddress } =
+    const { deployer: rival, architect, crew, credit, vault, creditAddress, vaultAddress } =
       await deployFixture();
 
     // Architect places: Vault at sector 5 (row 1, col 1 -> Q0 NW), Decoy at 10, Lasers at 3 and 7
@@ -135,6 +136,16 @@ describe("SYPHON — SyphonCredit & SyphonVault (FHEVM)", function () {
     // 50% of 400 cSYP bounty (200 cSYP) + 50 cSYP entry fee = 250 cSYP
     expect(payout).to.equal(250_000_000n);
 
+    for (const decrypt of [
+      () => fhevm.userDecryptEbool(session.lastPingHandle, vaultAddress, rival),
+      () => fhevm.userDecryptEuint(FhevmType.euint8, session.lastThermalHandle, vaultAddress, rival),
+      () => fhevm.userDecryptEuint(FhevmType.euint64, session.payoutHandle, vaultAddress, rival),
+    ]) {
+      await rejects(async () => await decrypt(), /not authorized|not allowed|permission/i);
+    }
+    const [metadata] = await vault.getVaultBatch(1, 50);
+    expect(await fhevm.userDecryptEuint(FhevmType.euint32, metadata.breachesHandle, vaultAddress, architect)).to.equal(1n);
+
     // Crew's confidential balance should now be 1000 - 50 + 250 = 1200 cSYP
     const finalCrewBal = await fhevm.userDecryptEuint(
       FhevmType.euint64,
@@ -145,57 +156,95 @@ describe("SYPHON — SyphonCredit & SyphonVault (FHEVM)", function () {
     expect(finalCrewBal).to.equal(1_200_000_000n);
   });
 
-  it("handles laser trap & decoy spoofer mechanics correctly", async function () {
+  const guardEvents = new ethers.Interface([
+    "event FheRandBounded(address indexed caller,uint256 upperBound,uint8 randType,bytes16 seed,bytes32 result)",
+  ]);
+
+  for (const [name, code, sector, tool] of [
+    ["guard", 1, 0, 0], ["laser", 2, 12, 2], ["decoy", 3, 0, 2],
+    ["spoofed decoy", 4, 0, 3], ["empty sector", 5, 6, 2],
+  ] as const) {
+    it(`settles the ${name} outcome and the Architect reward`, async function () {
+      const { architect, crew, credit, creditAddress, vault, vaultAddress } = await deployFixture();
+      // Both inputs mask to 15. The decoy must wrap to 0.
+      const layout = await fhevm.createEncryptedInput(vaultAddress, architect.address)
+        .add64(201).add8(31).add8(15).add8(12).add8(13).encrypt();
+      const [bounty, safe, decoy, laser1, laser2] = layout.handles;
+      await vault.connect(architect).createVault("TRAP", 1, 50, bounty, safe, decoy, laser1, laser2, layout.inputProof);
+
+      let guard: number;
+      let sessionId = 0;
+      do {
+        ++sessionId;
+        const start = await (await vault.connect(crew).startHeist(1)).wait();
+        const roll = start!.logs.map(log => guardEvents.parseLog(log)).find(Boolean)!;
+        guard = Number(await fhevm.debugger.decryptEuint(FhevmType.euint8, roll.args.result));
+        // Only the mock debugger can inspect the guard. A guard on the decoy takes priority.
+      } while (code === 4 && guard === sector);
+      const input = await fhevm.createEncryptedInput(vaultAddress, crew.address)
+        .add8(code === 1 ? guard : sector).add8(tool).encrypt();
+      const receipt = await (await vault.connect(crew).executeBreach(sessionId, input.handles[0], input.handles[1], input.inputProof)).wait();
+      const session = await vault.getSessionInfo(sessionId);
+      expect(await fhevm.userDecryptEuint(FhevmType.euint8, session.outcomeHandle, vaultAddress, crew)).to.equal(BigInt(code));
+      expect(await fhevm.userDecryptEuint(FhevmType.euint64, session.payoutHandle, vaultAddress, crew)).to.equal(code === 4 ? 50n : 0n);
+      const balance = await credit.confidentialBalanceOf(architect.address);
+      expect(await fhevm.userDecryptEuint(FhevmType.euint64, balance, creditAddress, architect))
+        .to.equal(1_000_000_000n - 201n + (code === 4 ? 0n : 50n));
+      const hcu = fhevm.computeTransactionHCU(receipt!);
+      expect(hcu.globalHCU).to.be.within(1, 20_000_000);
+      expect(receipt!.gasUsed).to.be.lessThan(10_000_000n);
+    });
+  }
+
+  it("credits actual deposits, restricts closure, and refunds the bounty and pending stake once", async function () {
+    const { architect, crew, credit, creditAddress, vault, vaultAddress } = await deployFixture();
+    await vault.connect(architect).spawnSyndicateVault("CLOSING", 2, 50, 201);
+    for (const amount of [99, 1_000_000_001]) {
+      const topUp = await fhevm.createEncryptedInput(vaultAddress, architect.address).add64(amount).encrypt();
+      await expect(vault.connect(crew).topUpVault(1, topUp.handles[0], topUp.inputProof))
+        .to.be.revertedWithCustomError(vault, "NotArchitect");
+      await vault.connect(architect).topUpVault(1, topUp.handles[0], topUp.inputProof);
+    }
+    const decryptBounty = async () => fhevm.userDecryptEuint(FhevmType.euint64,
+      (await vault.getVaultInfo(1)).bountyHandle, vaultAddress, architect);
+    expect(await decryptBounty()).to.equal(300n);
+    await vault.connect(crew).startHeist(1);
+    await expect(vault.connect(crew).deactivateVault(1)).to.be.revertedWithCustomError(vault, "NotArchitect");
+    await vault.connect(architect).deactivateVault(1);
+    expect(await decryptBounty()).to.equal(0n);
+    expect(await vault.getVaultCount()).to.equal(1n);
+    expect((await vault.getVaultBatch(1, 50))[0].active).to.equal(false);
+    expect(await vault.getVaultBatch(2, 50)).to.have.length(0);
+    await expect(vault.connect(architect).deactivateVault(1)).to.be.revertedWithCustomError(vault, "InvalidVault");
+    await expect(vault.connect(crew).startHeist(1)).to.be.revertedWithCustomError(vault, "InvalidVault");
+    const input = await fhevm.createEncryptedInput(vaultAddress, crew.address).add8(0).add8(0).encrypt();
+    const resolve = () => vault.connect(crew).executeBreach(1, input.handles[0], input.handles[1], input.inputProof);
+    await resolve();
+    await expect(resolve()).to.be.revertedWithCustomError(vault, "SessionAlreadyResolved");
+    for (const owner of [architect, crew]) {
+      expect(await fhevm.userDecryptEuint(FhevmType.euint64, await credit.confidentialBalanceOf(owner.address),
+        creditAddress, owner)).to.equal(1_000_000_000n);
+    }
+  });
+
+  it("keeps recon and settlement gated on the actual stake received", async function () {
     const { architect, crew, vault, vaultAddress } = await deployFixture();
-
-    const encInput = await fhevm
-      .createEncryptedInput(vaultAddress, architect.address)
-      .add64(200_000_000n)
-      .add8(0)  // vaultPos
-      .add8(9)  // decoyPos
-      .add8(12) // laser1Pos
-      .add8(13) // laser2Pos
-      .encrypt();
-
-    await (
-      await vault
-        .connect(architect)
-        .createVault(
-          "TRAP-DECK",
-          1,
-          50_000_000n,
-          encInput.handles[0],
-          encInput.handles[1],
-          encInput.handles[2],
-          encInput.handles[3],
-          encInput.handles[4],
-          encInput.inputProof
-        )
-    ).wait();
-
-    // Session 1: Crew hits decoy (9) WITH Decoy Spoofer (tool 3) -> Refunded (outcome 4) unless guard rolled 9
-    await (await vault.connect(crew).startHeist(1)).wait();
-    const spoofInput = await fhevm
-      .createEncryptedInput(vaultAddress, crew.address)
-      .add8(9)
-      .add8(3) // TOOL_DECOY_SPOOFER
-      .encrypt();
-
-    await (
-      await vault
-        .connect(crew)
-        .executeBreach(1, spoofInput.handles[0], spoofInput.handles[1], spoofInput.inputProof)
-    ).wait();
-
-    const s1 = await vault.getSessionInfo(1);
-    const outcome1 = await fhevm.userDecryptEuint(
-      FhevmType.euint8,
-      s1.outcomeHandle,
-      vaultAddress,
-      crew
-    );
-    // Either Decoy Spoofed (4) or Busted by random Guard if guard rolled 9 (1)
-    expect([1n, 4n]).to.include(outcome1);
+    const layout = await fhevm.createEncryptedInput(vaultAddress, architect.address)
+      .add64(201).add8(5).add8(6).add8(12).add8(13).encrypt();
+    const [bounty, safe, decoy, laser1, laser2] = layout.handles;
+    await vault.connect(architect).createVault("STAKE", 1, 1_000_000_001n, bounty, safe,
+      decoy, laser1, laser2, layout.inputProof);
+    await vault.connect(crew).startHeist(1);
+    await vault.connect(crew).reconSignalPing(1, 0);
+    await vault.connect(crew).reconThermalScan(1, true, 3);
+    const input = await fhevm.createEncryptedInput(vaultAddress, crew.address).add8(5).add8(2).encrypt();
+    await vault.connect(crew).executeBreach(1, input.handles[0], input.handles[1], input.inputProof);
+    const session = await vault.getSessionInfo(1);
+    expect(await fhevm.userDecryptEbool(session.lastPingHandle, vaultAddress, crew)).to.equal(false);
+    expect(await fhevm.userDecryptEuint(FhevmType.euint8, session.lastThermalHandle, vaultAddress, crew)).to.equal(0n);
+    expect(await fhevm.userDecryptEuint(FhevmType.euint64, session.payoutHandle, vaultAddress, crew)).to.equal(0n);
+    expect(await fhevm.userDecryptEuint(FhevmType.euint64, (await vault.getVaultInfo(1)).bountyHandle,
+      vaultAddress, architect)).to.equal(201n);
   });
 
   it("spawns a trustless Syndicate Vault using onchain FHE randomness", async function () {

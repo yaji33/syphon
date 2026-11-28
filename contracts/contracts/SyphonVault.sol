@@ -6,6 +6,7 @@ import {
     ebool,
     euint8,
     euint64,
+    euint32,
     externalEuint8,
     externalEuint64
 } from "@fhevm/solidity/lib/FHE.sol";
@@ -52,7 +53,7 @@ contract SyphonVault is ZamaEthereumConfig {
         bool isSyndicate;
         bool active;
         uint32 totalAttempts;
-        uint32 totalBreaches;
+        euint32 breaches;
         // Confidential State
         euint64 bounty;
         euint8 vaultPos;
@@ -68,6 +69,8 @@ contract SyphonVault is ZamaEthereumConfig {
         uint8 intelRemaining;
         bool resolved;
         // Confidential State
+        euint64 paidStake;
+        ebool funded;
         euint8 guardPos;
         ebool lastPingResult;
         euint8 lastThermalResult;
@@ -126,6 +129,7 @@ contract SyphonVault is ZamaEthereumConfig {
     // Errors
     // -------------------------------------------------------------------------
     error InvalidVault();
+    error NotArchitect();
     error InvalidSession();
     error NotSessionCrew();
     error SessionAlreadyResolved();
@@ -195,17 +199,8 @@ contract SyphonVault is ZamaEthereumConfig {
         FHE.allowTransient(bounty, address(credit));
         euint64 received = credit.confidentialTransferFrom(msg.sender, address(this), bounty);
 
-        euint8 mask = FHE.asEuint8(15);
-        euint8 one = FHE.asEuint8(1);
-
         euint8 vaultPos = FHE.randEuint8(GRID_SIZE);
-        euint8 rawDecoy = FHE.randEuint8(GRID_SIZE);
-        // Guarantee decoy does not collide with the real vault
-        euint8 decoyPos = FHE.select(
-            FHE.eq(rawDecoy, vaultPos),
-            FHE.and(FHE.add(rawDecoy, one), mask),
-            rawDecoy
-        );
+        euint8 decoyPos = FHE.randEuint8(GRID_SIZE);
         euint8 laser1Pos = FHE.randEuint8(GRID_SIZE);
         euint8 laser2Pos = FHE.randEuint8(GRID_SIZE);
 
@@ -221,6 +216,35 @@ contract SyphonVault is ZamaEthereumConfig {
             laser1Pos,
             laser2Pos
         );
+    }
+
+    function topUpVault(uint256 vaultId, externalEuint64 encAmount, bytes calldata proof) external {
+        Vault storage v = _architectVault(vaultId);
+        euint64 amount = FHE.fromExternal(encAmount, proof);
+        FHE.allowTransient(amount, address(credit));
+        euint64 received = credit.confidentialTransferFrom(msg.sender, address(this), amount);
+        _setBounty(v, FHE.add(v.bounty, received));
+    }
+
+    function deactivateVault(uint256 vaultId) external {
+        Vault storage v = _architectVault(vaultId);
+        v.active = false;
+        euint64 refund = v.bounty;
+        _setBounty(v, FHE.asEuint64(0));
+        FHE.allowTransient(refund, address(credit));
+        credit.confidentialTransfer(msg.sender, refund);
+    }
+
+    function _architectVault(uint256 id) private view returns (Vault storage v) {
+        v = _vaults[id];
+        if (!v.active) revert InvalidVault();
+        if (msg.sender != v.architect) revert NotArchitect();
+    }
+
+    function _setBounty(Vault storage v, euint64 bounty) private {
+        v.bounty = bounty;
+        FHE.allowThis(bounty);
+        FHE.allow(bounty, v.architect);
     }
 
     function _storeVault(
@@ -245,14 +269,14 @@ contract SyphonVault is ZamaEthereumConfig {
         v.entryFee = entryFee;
         v.isSyndicate = isSyndicate;
         v.active = true;
-        v.bounty = bounty;
+        _setBounty(v, bounty);
+        decoyPos = FHE.select(FHE.eq(decoyPos, vaultPos), FHE.and(FHE.add(decoyPos, 1), 15), decoyPos);
         v.vaultPos = vaultPos;
         v.decoyPos = decoyPos;
         v.laser1Pos = laser1Pos;
         v.laser2Pos = laser2Pos;
 
-        FHE.allowThis(bounty);
-        FHE.allow(bounty, architect);
+
         FHE.allowThis(vaultPos);
         FHE.allowThis(decoyPos);
         FHE.allowThis(laser1Pos);
@@ -280,7 +304,7 @@ contract SyphonVault is ZamaEthereumConfig {
 
         euint64 stake = FHE.asEuint64(v.entryFee);
         FHE.allowTransient(stake, address(credit));
-        credit.confidentialTransferFrom(msg.sender, address(this), stake);
+        euint64 paid = credit.confidentialTransferFrom(msg.sender, address(this), stake);
 
         v.totalAttempts += 1;
 
@@ -294,6 +318,10 @@ contract SyphonVault is ZamaEthereumConfig {
         s.crew = msg.sender;
         s.intelRemaining = MAX_INTEL;
         s.guardPos = guardPos;
+        s.paidStake = paid;
+        s.funded = FHE.eq(paid, stake);
+        FHE.allowThis(paid);
+        FHE.allowThis(s.funded);
 
         emit HeistStarted(sessionId, vaultId, msg.sender);
     }
@@ -312,7 +340,7 @@ contract SyphonVault is ZamaEthereumConfig {
 
         ebool rowMatch = FHE.eq(FHE.shr(v.vaultPos, uint8(3)), FHE.asEuint8(qRow));
         ebool colMatch = FHE.eq(FHE.and(FHE.shr(v.vaultPos, uint8(1)), FHE.asEuint8(1)), FHE.asEuint8(qCol));
-        ebool inQuadrant = FHE.and(rowMatch, colMatch);
+        ebool inQuadrant = FHE.and(FHE.and(rowMatch, colMatch), s.funded);
 
         s.lastPingResult = inQuadrant;
         FHE.allowThis(inQuadrant);
@@ -343,6 +371,7 @@ contract SyphonVault is ZamaEthereumConfig {
             FHE.select(gMatch, one, zero)
         );
 
+        count = FHE.select(s.funded, count, zero);
         s.lastThermalResult = count;
         FHE.allowThis(count);
         FHE.allow(count, msg.sender);
@@ -388,6 +417,9 @@ contract SyphonVault is ZamaEthereumConfig {
         outcome = FHE.select(laserBlocked, FHE.asEuint8(OUTCOME_TRIPPED_LASER), outcome);
         outcome = FHE.select(guardBlocked, FHE.asEuint8(OUTCOME_BUSTED_GUARD), outcome);
 
+        outcome = FHE.select(s.funded, outcome, FHE.asEuint8(OUTCOME_EMPTY_SECTOR));
+        // Closed vaults return pending stakes on resolution. NONE denotes a void heist.
+        if (!v.active) outcome = FHE.asEuint8(OUTCOME_NONE);
         ebool isCracked = FHE.eq(outcome, FHE.asEuint8(OUTCOME_CRACKED));
         ebool isRefunded = FHE.eq(outcome, FHE.asEuint8(OUTCOME_DECOY_SPOOFED));
         ebool isBusted = FHE.and(FHE.not(isCracked), FHE.not(isRefunded));
@@ -397,13 +429,14 @@ contract SyphonVault is ZamaEthereumConfig {
         // Decoy Spoofed => crew recovers their entry fee
         // Busted => architect collects the crew's entry fee
         euint64 zero64 = FHE.asEuint64(0);
-        euint64 fee64 = FHE.asEuint64(v.entryFee);
+        euint64 fee64 = s.paidStake;
         euint64 halfBounty = FHE.shr(v.bounty, uint8(1));
         euint64 syphoned = FHE.select(isCracked, halfBounty, zero64);
 
-        v.bounty = FHE.sub(v.bounty, syphoned);
-        FHE.allowThis(v.bounty);
-        FHE.allow(v.bounty, v.architect);
+        _setBounty(v, FHE.sub(v.bounty, syphoned));
+        v.breaches = FHE.add(v.breaches, FHE.asEuint32(isCracked));
+        FHE.allowThis(v.breaches);
+        FHE.allow(v.breaches, v.architect);
 
         euint64 crewPayout = FHE.select(
             isCracked,
@@ -412,6 +445,11 @@ contract SyphonVault is ZamaEthereumConfig {
         );
 
         euint64 architectReward = FHE.select(isBusted, fee64, zero64);
+
+        if (!v.active) {
+            crewPayout = fee64;
+            architectReward = zero64;
+        }
 
         FHE.allowTransient(crewPayout, address(credit));
         credit.confidentialTransfer(msg.sender, crewPayout);
@@ -443,6 +481,35 @@ contract SyphonVault is ZamaEthereumConfig {
     // View Helpers
     // -------------------------------------------------------------------------
 
+    struct VaultMetadata {
+        uint256 id;
+        address architect;
+        string codename;
+        uint8 tier;
+        uint64 entryFee;
+        bool isSyndicate;
+        bool active;
+        uint32 totalAttempts;
+        euint32 breachesHandle;
+        euint64 bountyHandle;
+    }
+
+    function getVaultCount() external view returns (uint256) {
+        return nextVaultId - 1;
+    }
+
+    /// @notice Pages use one-based vault ids. An uninitialized breaches handle represents zero.
+    function getVaultBatch(uint256 firstId, uint256 limit) external view returns (VaultMetadata[] memory page) {
+        if (firstId == 0) revert InvalidVault();
+        uint256 remaining = firstId < nextVaultId ? nextVaultId - firstId : 0;
+        page = new VaultMetadata[](limit < remaining ? limit : remaining);
+        for (uint256 i; i < page.length; ++i) {
+            Vault storage v = _vaults[firstId + i];
+            page[i] = VaultMetadata(v.id, v.architect, v.codename, v.tier, v.entryFee,
+                v.isSyndicate, v.active, v.totalAttempts, v.breaches, v.bounty);
+        }
+    }
+
     function getVaultInfo(
         uint256 vaultId
     )
@@ -469,7 +536,7 @@ contract SyphonVault is ZamaEthereumConfig {
             v.isSyndicate,
             v.active,
             v.totalAttempts,
-            v.totalBreaches,
+            0, // Legacy plaintext field reserved. Use the encrypted batch metadata.
             v.bounty
         );
     }
