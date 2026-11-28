@@ -1,5 +1,5 @@
 import React from "react";
-import { Building2, Radar, Users, Shield, Terminal, Play, Zap } from "lucide-react";
+import { Building2, Radar, Users, Shield, Terminal, Play, Zap, Compass } from "lucide-react";
 import {
   ActiveSession,
   AppMode,
@@ -9,12 +9,14 @@ import {
   VaultItem,
   sectorLabel,
 } from "../types/game";
+import { sfx } from "../lib/sfx";
 
 export type DossierTab = "vaults" | "ops" | "architect" | "ledger" | null;
 
 interface BottomTrackProps {
   activeTab: DossierTab;
   onSelectTab: (tab: DossierTab) => void;
+  onResetCamera: () => void;
   mode: AppMode;
   vault: VaultItem | null;
   session: ActiveSession | null;
@@ -29,6 +31,7 @@ interface BottomTrackProps {
 export const BottomTrack: React.FC<BottomTrackProps> = ({
   activeTab,
   onSelectTab,
+  onResetCamera,
   mode,
   vault,
   session,
@@ -39,17 +42,25 @@ export const BottomTrack: React.FC<BottomTrackProps> = ({
   busy,
   logCount,
 }) => {
-  const buttons: { id: Exclude<DossierTab, null>; label: string; icon: React.ReactNode; badge?: string }[] = [
-    { id: "vaults", label: "VAULTS", icon: <Building2 className="w-4 h-4" /> },
+  const buttons: {
+    id: Exclude<DossierTab, null>;
+    keyHint: string;
+    label: string;
+    icon: React.ReactNode;
+    badge?: string;
+  }[] = [
+    { id: "vaults", keyHint: "1", label: "VAULTS", icon: <Building2 className="w-4 h-4" /> },
     {
       id: "ops",
+      keyHint: "2",
       label: "RECON & CREW",
       icon: session && !session.resolved ? <Radar className="w-4 h-4" /> : <Users className="w-4 h-4" />,
       badge: session && !session.resolved ? `${session.intelRemaining}` : undefined,
     },
-    { id: "architect", label: "ARCHITECT", icon: <Shield className="w-4 h-4" /> },
+    { id: "architect", keyHint: "3", label: "ARCHITECT", icon: <Shield className="w-4 h-4" /> },
     {
       id: "ledger",
+      keyHint: "4",
       label: "FHE LEDGER",
       icon: <Terminal className="w-4 h-4" />,
       badge: logCount > 0 ? `${logCount}` : undefined,
@@ -58,20 +69,32 @@ export const BottomTrack: React.FC<BottomTrackProps> = ({
 
   return (
     <footer className="fixed bottom-4 left-5 right-5 z-20 flex items-center justify-between gap-4 pointer-events-none">
-      {/* Left Medallion Dock (Hollywood Animal style) */}
-      <div className="pointer-events-auto flex items-center gap-2.5">
+      {/* Left Medallion Dock + Camera Reset */}
+      <div className="pointer-events-auto flex items-center gap-2">
         {buttons.map((btn) => {
           const isOpen = activeTab === btn.id;
           return (
             <button
               key={btn.id}
-              onClick={() => onSelectTab(isOpen ? null : btn.id)}
-              className={`relative group flex items-center gap-2 px-3.5 py-2.5 border transition cursor-pointer ${
+              onClick={() => {
+                sfx.playClick();
+                onSelectTab(isOpen ? null : btn.id);
+              }}
+              className={`relative group flex items-center gap-2 px-3 py-2.5 border transition cursor-pointer ${
                 isOpen
                   ? "bg-[#d6b672] text-[#17130e] border-[#f4dfb0] font-bold shadow-[0_0_24px_rgba(214,182,114,0.35)]"
                   : "bg-[#1b1713]/92 text-[#dfd1b6] border-[#d6b672]/40 hover:border-[#ebd299] hover:bg-[#251f19]"
               }`}
             >
+              <span
+                className={`font-mono text-[9px] px-1 py-0.2 border leading-tight ${
+                  isOpen
+                    ? "border-[#17130e]/35 text-[#17130e]"
+                    : "border-[#d6b672]/25 text-[#8f8066]"
+                }`}
+              >
+                {btn.keyHint}
+              </span>
               {btn.icon}
               <span className="font-display text-[11px] tracking-[0.14em] font-bold">
                 {btn.label}
@@ -90,6 +113,18 @@ export const BottomTrack: React.FC<BottomTrackProps> = ({
             </button>
           );
         })}
+
+        <button
+          onClick={() => {
+            sfx.playClick();
+            onResetCamera();
+          }}
+          title="Reset Camera [R]"
+          className="px-2.5 py-2.5 border bg-[#1b1713]/92 text-[#b8a98e] border-[#d6b672]/35 hover:border-[#ebd299] hover:text-[#f3e4c6] transition flex items-center gap-1.5 cursor-pointer"
+        >
+          <Compass className="w-4 h-4" />
+          <span className="font-mono text-[10px] hidden sm:inline">R</span>
+        </button>
       </div>
 
       {/* Decorative Brass Horizontal Rule connecting dock to primary CTA */}

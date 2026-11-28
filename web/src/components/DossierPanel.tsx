@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { X, Radar, Flame, Lock, Copy, Check } from "lucide-react";
+import { X, Radar, Flame, Lock, Copy, Check, RefreshCw, PlusCircle, PowerOff } from "lucide-react";
 import {
   ActiveSession,
   ArchitectBrush,
@@ -7,9 +7,9 @@ import {
   BUILDING_NAMES,
   BreachTool,
   CipherLogEntry,
+  NetworkMode,
   VaultItem,
   quadrantLabel,
-  sectorInQuadrant,
   sectorLabel,
 } from "../types/game";
 import { DossierTab } from "./BottomTrack";
@@ -18,9 +18,14 @@ import { sfx } from "../lib/sfx";
 interface DossierPanelProps {
   activeTab: DossierTab;
   onClose: () => void;
+  networkMode: NetworkMode;
+  walletAddress: string | null;
   vaults: VaultItem[];
   selectedVaultId: number;
   onSelectVault: (id: number) => void;
+  onRefreshVaults: () => void;
+  onTopUpVault: (vaultId: number, amount: number) => void;
+  onDeactivateVault: (vaultId: number) => void;
   session: ActiveSession | null;
   selectedSector: number | null;
   onSelectSector: (sector: number) => void;
@@ -113,9 +118,14 @@ const SPECIALISTS: {
 export const DossierPanel: React.FC<DossierPanelProps> = ({
   activeTab,
   onClose,
+  networkMode,
+  walletAddress,
   vaults,
   selectedVaultId,
   onSelectVault,
+  onRefreshVaults,
+  onTopUpVault,
+  onDeactivateVault,
   session,
   selectedSector,
   onSelectSector,
@@ -136,6 +146,7 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
   const [reconMode, setReconMode] = useState<"ping" | "thermal">("ping");
   const [ledgerFilter, setLedgerFilter] = useState<"ALL" | "PRIVATE" | "ONCHAIN">("ALL");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [topUpAmount, setTopUpAmount] = useState<number>(100);
 
   if (!activeTab) return null;
 
@@ -147,6 +158,11 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
   };
 
   const selectedVault = vaults.find((v) => v.id === selectedVaultId) ?? vaults[0];
+  const actorAddr = (walletAddress ?? "0xYOU...ARCHITECT").toLowerCase();
+  const isOwnerOfSelected =
+    !!selectedVault &&
+    !selectedVault.isSyndicate &&
+    selectedVault.architect.toLowerCase() === actorAddr;
 
   const filteredLogs = cipherLogs.filter((l) => {
     if (ledgerFilter === "ALL") return true;
@@ -226,11 +242,55 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
                 <div className="bg-[#1b1713] px-2.5 py-1.5 border border-[#d6b672]/15">
                   <div className="text-[9px] text-[#8f8168]">BREACHED</div>
                   <div className="text-xs font-bold text-[#59b57d]">
-                    {selectedVault.totalBreaches}/{selectedVault.totalAttempts}
+                    {selectedVault.totalBreaches < 0
+                      ? `SEALED / ${selectedVault.totalAttempts}`
+                      : `${selectedVault.totalBreaches}/${selectedVault.totalAttempts}`}
                   </div>
                 </div>
               </div>
+
+              {/* Architect Vault Controls (Top-Up & Deactivate with encrypted ERC-7984 refund) */}
+              {isOwnerOfSelected && (
+                <div className="pt-2.5 border-t border-[#d6b672]/20 flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={10}
+                    step={50}
+                    value={topUpAmount}
+                    onChange={(e) => setTopUpAmount(Math.max(10, Number(e.target.value)))}
+                    className="w-20 px-2 py-1 bg-[#12100d] border border-[#d6b672]/35 font-mono text-xs text-[#ebd299] focus:outline-none focus:border-[#ebd299]"
+                  />
+                  <button
+                    disabled={busy}
+                    onClick={() => onTopUpVault(selectedVault.id, topUpAmount)}
+                    className="flex-1 py-1.5 px-2.5 bg-[#262018] hover:bg-[#32291e] border border-[#d6b672]/50 font-mono text-[10px] font-bold text-[#ebd299] flex items-center justify-center gap-1 transition disabled:opacity-40 cursor-pointer"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" />
+                    TOP UP cSYP
+                  </button>
+                  <button
+                    disabled={busy}
+                    onClick={() => onDeactivateVault(selectedVault.id)}
+                    title="Close vault and refund remaining encrypted bounty"
+                    className="py-1.5 px-2.5 bg-[#291515] hover:bg-[#381b1b] border border-[#c74646]/55 font-mono text-[10px] font-bold text-[#f08080] flex items-center gap-1 transition disabled:opacity-40 cursor-pointer"
+                  >
+                    <PowerOff className="w-3.5 h-3.5" />
+                    CLOSE
+                  </button>
+                </div>
+              )}
             </div>
+
+            {networkMode === "sepolia" && (
+              <button
+                disabled={busy}
+                onClick={onRefreshVaults}
+                className="w-full py-1.5 bg-[#161310] hover:bg-[#231d16] border border-[#d6b672]/30 font-mono text-[10px] text-[#d6b672] flex items-center justify-center gap-1.5 transition disabled:opacity-40 cursor-pointer"
+              >
+                <RefreshCw className={`w-3 h-3 ${busy ? "animate-spin" : ""}`} />
+                SYNC LIVE SEPOLIA VAULTS
+              </button>
+            )}
 
             {/* 3-Column Reserve Selector Grid (Hollywood Animal department cards) */}
             <div className="grid grid-cols-3 gap-2">
@@ -266,7 +326,9 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
                     </div>
                     <div className="font-mono text-[10px] text-[#b3a488] flex items-center justify-between pt-1.5 border-t border-[#d6b672]/15">
                       <span>{v.entryFee} cSYP</span>
-                      <span className="text-[#59b57d]">{v.totalBreaches}/{v.totalAttempts}</span>
+                      <span className="text-[#59b57d]">
+                        {v.totalBreaches < 0 ? `${v.totalAttempts} RUNS` : `${v.totalBreaches}/${v.totalAttempts}`}
+                      </span>
                     </div>
                   </button>
                 );

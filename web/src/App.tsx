@@ -1,10 +1,10 @@
-import React, { useCallback, useMemo, useState } from "react";
-import { BrowserProvider, Contract } from "ethers";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ShieldCheck, AlertTriangle, RotateCcw } from "lucide-react";
 import { VaultScene3D } from "./components/VaultScene3D";
 import { TopRibbon } from "./components/TopRibbon";
 import { BottomTrack, DossierTab } from "./components/BottomTrack";
 import { DossierPanel } from "./components/DossierPanel";
+import { TitleOverlay } from "./components/TitleOverlay";
 import {
   ActiveSession,
   AppMode,
@@ -20,19 +20,35 @@ import {
 import {
   createInitialSimVaults,
   fakeHandle,
+  simDeactivateVault,
   simExecuteBreach,
   simRunSignalPing,
   simRunThermalScan,
+  simTopUpVault,
 } from "./lib/simulator";
-import { SYPHON_CREDIT_ABI, SYPHON_VAULT_ABI } from "./contracts/abi";
 import deployments from "./contracts/deployments.json";
-import { encryptBreachInputs, encryptVaultInputs, userDecryptHandle } from "./lib/fhe";
+import {
+  encryptBreachInputs,
+  encryptTopUp,
+  encryptVaultInputs,
+  userDecryptHandle,
+} from "./lib/fhe";
+import {
+  chainErrorMessage,
+  connectSepolia,
+  decryptCreditBalance,
+  ensureVaultOperator,
+  loadLiveVaults,
+} from "./lib/chain";
 import { sfx } from "./lib/sfx";
 
-const MAX_UINT48 = (1n << 48n) - 1n;
 const DECIMALS = 1_000_000n;
+const SIM_ARCHITECT_ADDR = "0xYOU...ARCHITECT";
 
 export default function App() {
+  const [entered, setEntered] = useState(false);
+  const [cameraResetNonce, setCameraResetNonce] = useState(0);
+  const [breachingSector, setBreachingSector] = useState<number | null>(null);
   const [networkMode, setNetworkMode] = useState<NetworkMode>("simulation");
   const [activeTab, setActiveTab] = useState<DossierTab>(null);
 
@@ -105,38 +121,51 @@ export default function App() {
     []
   );
 
-  const getSepoliaContracts = useCallback(async () => {
-    if (!(window as any).ethereum) {
-      throw new Error("No Web3 wallet detected. Install MetaMask or use Simulation Mode.");
-    }
-    if (!deployments.vaultAddress || !deployments.creditAddress) {
-      throw new Error(
-        "Sepolia contracts not deployed yet. Run `pnpm deploy:sepolia` first, or play in Simulation Mode."
-      );
-    }
-    const provider = new BrowserProvider((window as any).ethereum);
-    const signer = await provider.getSigner();
-    const credit = new Contract(deployments.creditAddress, SYPHON_CREDIT_ABI, signer);
-    const vault = new Contract(deployments.vaultAddress, SYPHON_VAULT_ABI, signer);
-    return { provider, signer, credit, vault };
-  }, []);
-
-  const handleConnectWallet = useCallback(async () => {
-    if (!(window as any).ethereum) {
-      pushToast("MetaMask not found — staying in Simulation Mode.");
-      return;
-    }
+  const refreshSepoliaState = useCallback(async () => {
+    setBusy(true);
     try {
-      const provider = new BrowserProvider((window as any).ethereum);
-      const accounts = await provider.send("eth_requestAccounts", []);
-      if (accounts[0]) {
-        setWalletAddress(accounts[0]);
-        pushToast(`Connected ${accounts[0].slice(0, 6)}…${accounts[0].slice(-4)}`);
-      }
-    } catch (err: any) {
-      pushToast(err?.message || "Wallet connection cancelled.");
+      const { signer, vault, credit } = await connectSepolia();
+      const addr = await signer.getAddress();
+      setWalletAddress(addr);
+      const live = await loadLiveVaults(vault);
+      const mapped: VaultItem[] = live.map((v) => ({
+        id: Number(v.id),
+        architect: v.architect,
+        codename: v.codename,
+        tier: v.tier,
+        entryFee: Number(v.entryFee / DECIMALS),
+        isSyndicate: v.isSyndicate,
+        active: v.active,
+        totalAttempts: v.totalAttempts,
+        totalBreaches: -1, // Confidential onchain (decryptable by Architect via breachesHandle)
+        bountyHandle: v.bountyHandle,
+      }));
+      setVaults(mapped);
+      if (mapped.length > 0) setSelectedVaultId(mapped[0].id);
+      const bal = await decryptCreditBalance(credit, signer);
+      setBalance(Number(bal / DECIMALS));
+      pushToast(`Synced ${mapped.length} live Sepolia vault(s).`);
+    } catch (err) {
+      pushToast(chainErrorMessage(err));
+    } finally {
+      setBusy(false);
     }
   }, [pushToast]);
+
+  const handleConnectWallet = useCallback(async () => {
+    if (networkMode === "simulation") {
+      try {
+        const { signer } = await connectSepolia();
+        const addr = await signer.getAddress();
+        setWalletAddress(addr);
+        pushToast(`Wallet linked: ${addr.slice(0, 6)}…${addr.slice(-4)}`);
+      } catch (err) {
+        pushToast(chainErrorMessage(err));
+      }
+      return;
+    }
+    await refreshSepoliaState();
+  }, [networkMode, refreshSepoliaState, pushToast]);
 
   const handleClaimFaucet = useCallback(async () => {
     if (networkMode === "simulation") {
@@ -148,24 +177,22 @@ export default function App() {
     }
     setBusy(true);
     try {
-      const { credit, signer } = await getSepoliaContracts();
+      const { credit, signer } = await connectSepolia();
       await (await credit.claimFaucet()).wait();
+      await ensureVaultOperator(credit, deployments.vaultAddress, signer);
       const addr = await signer.getAddress();
-      const isOp = await credit.isOperator(addr, deployments.vaultAddress);
-      if (!isOp) {
-        await (await credit.setOperator(deployments.vaultAddress, MAX_UINT48)).wait();
-      }
       const handle = await credit.confidentialBalanceOf(addr);
       pushCipherLog("cSYP Faucet Mint", handle, "PRIVATE (FHE.allow)");
-      const clear = await userDecryptHandle(handle, deployments.creditAddress, signer);
-      setBalance(Number(BigInt(clear) / DECIMALS));
+      const clear = await decryptCreditBalance(credit, signer);
+      setBalance(Number(clear / DECIMALS));
+      sfx.playMint();
       pushToast("+1,000 confidential cSYP minted on Sepolia!");
-    } catch (err: any) {
-      pushToast(err?.shortMessage || err?.message || "Faucet failed.");
+    } catch (err) {
+      pushToast(chainErrorMessage(err));
     } finally {
       setBusy(false);
     }
-  }, [networkMode, getSepoliaContracts, pushCipherLog, pushToast]);
+  }, [networkMode, pushCipherLog, pushToast]);
 
   const handleSelectSector = useCallback(
     (sector: number) => {
@@ -218,8 +245,9 @@ export default function App() {
 
     setBusy(true);
     try {
-      const { vault } = await getSepoliaContracts();
-      const tx = await vault.startHeist(selectedVault.id);
+      const { vault, credit, signer } = await connectSepolia();
+      await ensureVaultOperator(credit, deployments.vaultAddress, signer);
+      const tx = await vault.startHeist(BigInt(selectedVault.id));
       const receipt = await tx.wait();
       const startedLog = receipt.logs
         .map((l: any) => {
@@ -241,13 +269,14 @@ export default function App() {
       setSelectedSector(null);
       setActiveTab("ops");
       setScanPulse({ id: Date.now(), color: "#59b57d" });
+      sfx.playHeistStart();
       pushToast(`Sepolia Heist #${sessionId} active.`);
-    } catch (err: any) {
-      pushToast(err?.shortMessage || err?.message || "Failed to start heist.");
+    } catch (err) {
+      pushToast(chainErrorMessage(err));
     } finally {
       setBusy(false);
     }
-  }, [selectedVault, networkMode, balance, getSepoliaContracts, pushCipherLog, pushToast]);
+  }, [selectedVault, networkMode, balance, pushCipherLog, pushToast]);
 
   const handleRunSignalPing = useCallback(
     async (quadrant: number) => {
@@ -268,9 +297,9 @@ export default function App() {
 
       setBusy(true);
       try {
-        const { vault, signer } = await getSepoliaContracts();
-        await (await vault.reconSignalPing(session.id, quadrant)).wait();
-        const sInfo = await vault.getSessionInfo(session.id);
+        const { vault, signer } = await connectSepolia();
+        await (await vault.reconSignalPing(BigInt(session.id), quadrant)).wait();
+        const sInfo = await vault.getSessionInfo(BigInt(session.id));
         const handle: string = sInfo.lastPingHandle;
         const detected = Boolean(await userDecryptHandle(handle, deployments.vaultAddress, signer));
         setSession((prev) =>
@@ -293,14 +322,15 @@ export default function App() {
             : null
         );
         setScanPulse({ id: Date.now(), color: detected ? "#59b57d" : "#d6b672" });
+        sfx.playReconPing(detected);
         pushCipherLog(`Signal Ping Q${quadrant}`, handle, "PRIVATE (FHE.allow)");
-      } catch (err: any) {
-        pushToast(err?.shortMessage || err?.message || "Signal Ping failed.");
+      } catch (err) {
+        pushToast(chainErrorMessage(err));
       } finally {
         setBusy(false);
       }
     },
-    [session, selectedVault, networkMode, getSepoliaContracts, pushCipherLog, pushToast]
+    [session, selectedVault, networkMode, pushCipherLog, pushToast]
   );
 
   const handleRunThermalScan = useCallback(
@@ -326,9 +356,9 @@ export default function App() {
 
       setBusy(true);
       try {
-        const { vault, signer } = await getSepoliaContracts();
-        await (await vault.reconThermalScan(session.id, isRow, lineIndex)).wait();
-        const sInfo = await vault.getSessionInfo(session.id);
+        const { vault, signer } = await connectSepolia();
+        await (await vault.reconThermalScan(BigInt(session.id), isRow, lineIndex)).wait();
+        const sInfo = await vault.getSessionInfo(BigInt(session.id));
         const handle: string = sInfo.lastThermalHandle;
         const count = Number(await userDecryptHandle(handle, deployments.vaultAddress, signer));
         setSession((prev) =>
@@ -357,19 +387,27 @@ export default function App() {
           handle,
           "PRIVATE (FHE.allow)"
         );
-      } catch (err: any) {
-        pushToast(err?.shortMessage || err?.message || "Thermal Scan failed.");
+      } catch (err) {
+        pushToast(chainErrorMessage(err));
       } finally {
         setBusy(false);
       }
     },
-    [session, selectedVault, networkMode, getSepoliaContracts, pushCipherLog, pushToast]
+    [session, selectedVault, networkMode, pushCipherLog, pushToast]
   );
 
   const handleExecuteBreach = useCallback(async () => {
-    if (!session || !selectedVault || selectedSector === null) return;
+    if (!session || !selectedVault || selectedSector === null || busy) return;
 
     if (networkMode === "simulation") {
+      setBusy(true);
+      setActiveTab(null);
+      setBreachingSector(selectedSector);
+      sfx.playBreachTension();
+
+      // Dramatic 650ms infiltration lock-on beat before revealing the homomorphic outcome
+      await new Promise((r) => setTimeout(r, 650));
+
       const { outcome, payout, syphoned } = simExecuteBreach(
         selectedVault,
         session,
@@ -408,7 +446,8 @@ export default function App() {
             }
           : null
       );
-      setActiveTab(null);
+      setBreachingSector(null);
+      setBusy(false);
       setBreachFlash({
         sector: selectedSector,
         color: outcome === 6 ? "#59b57d" : outcome === 4 ? "#d98e32" : "#c74646",
@@ -421,8 +460,11 @@ export default function App() {
     }
 
     setBusy(true);
+    setActiveTab(null);
+    setBreachingSector(selectedSector);
+    sfx.playBreachTension();
     try {
-      const { vault, signer } = await getSepoliaContracts();
+      const { vault, credit, signer } = await connectSepolia();
       const addr = await signer.getAddress();
       const enc = await encryptBreachInputs(
         deployments.vaultAddress,
@@ -431,9 +473,9 @@ export default function App() {
         selectedTool
       );
       await (
-        await vault.executeBreach(session.id, enc.handles[0], enc.handles[1], enc.inputProof)
+        await vault.executeBreach(BigInt(session.id), enc.handles[0], enc.handles[1], enc.inputProof)
       ).wait();
-      const sInfo = await vault.getSessionInfo(session.id);
+      const sInfo = await vault.getSessionInfo(BigInt(session.id));
       const outcome = Number(
         await userDecryptHandle(sInfo.outcomeHandle, deployments.vaultAddress, signer)
       ) as OutcomeCode;
@@ -441,6 +483,9 @@ export default function App() {
         BigInt(await userDecryptHandle(sInfo.payoutHandle, deployments.vaultAddress, signer)) /
           DECIMALS
       );
+      const bal = await decryptCreditBalance(credit, signer);
+      setBalance(Number(bal / DECIMALS));
+
       setSession((prev) =>
         prev
           ? {
@@ -455,17 +500,18 @@ export default function App() {
             }
           : null
       );
-      setActiveTab(null);
       setBreachFlash({
         sector: selectedSector,
-        color: outcome === 6 ? "#59b57d" : outcome === 4 ? "#d98e32" : "#c74646",
+        color: outcome === 6 ? "#59b57d" : outcome === 4 || outcome === 0 ? "#d98e32" : "#c74646",
         id: Date.now(),
       });
+      sfx.playBreachOutcome(outcome);
       pushCipherLog("Breach Outcome (euint8)", sInfo.outcomeHandle, "PUBLIC DECRYPT");
       pushCipherLog("ERC-7984 Payout (euint64)", sInfo.payoutHandle, "PRIVATE (FHE.allow)");
-    } catch (err: any) {
-      pushToast(err?.shortMessage || err?.message || "Breach failed.");
+    } catch (err) {
+      pushToast(chainErrorMessage(err));
     } finally {
+      setBreachingSector(null);
       setBusy(false);
     }
   }, [
@@ -474,7 +520,7 @@ export default function App() {
     selectedSector,
     selectedTool,
     networkMode,
-    getSepoliaContracts,
+    busy,
     pushCipherLog,
     pushToast,
   ]);
@@ -518,7 +564,8 @@ export default function App() {
 
     setBusy(true);
     try {
-      const { vault, signer } = await getSepoliaContracts();
+      const { vault, credit, signer } = await connectSepolia();
+      await ensureVaultOperator(credit, deployments.vaultAddress, signer);
       const addr = await signer.getAddress();
       const enc = await encryptVaultInputs(
         deployments.vaultAddress,
@@ -542,10 +589,12 @@ export default function App() {
           enc.inputProof
         )
       ).wait();
+      sfx.playVaultDeploy();
       pushToast(`Encrypted vault ${codename} deployed to Sepolia.`);
+      await refreshSepoliaState();
       setActiveTab("vaults");
-    } catch (err: any) {
-      pushToast(err?.shortMessage || err?.message || "Deployment failed.");
+    } catch (err) {
+      pushToast(chainErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -555,10 +604,144 @@ export default function App() {
     balance,
     vaults.length,
     walletAddress,
-    getSepoliaContracts,
+    refreshSepoliaState,
     pushCipherLog,
     pushToast,
   ]);
+
+  const handleTopUpVault = useCallback(
+    async (vaultId: number, amount: number) => {
+      const target = vaults.find((v) => v.id === vaultId);
+      if (!target || amount <= 0) return;
+
+      if (networkMode === "simulation") {
+        try {
+          const actor = walletAddress ?? SIM_ARCHITECT_ADDR;
+          const res = simTopUpVault(target, actor, amount, balance ?? 0);
+          setVaults((prev) => prev.map((v) => (v.id === vaultId ? res.vault : v)));
+          setBalance((b) => Math.max(0, (b ?? 0) - res.debited));
+          sfx.playMint();
+          pushCipherLog(`Top-Up ${target.codename}`, res.vault.bountyHandle, "ONCHAIN CIPHERTEXT");
+          pushToast(`Added +${res.debited} encrypted cSYP to ${target.codename}.`);
+        } catch (err) {
+          pushToast(chainErrorMessage(err));
+        }
+        return;
+      }
+
+      setBusy(true);
+      try {
+        const { vault, credit, signer } = await connectSepolia();
+        await ensureVaultOperator(credit, deployments.vaultAddress, signer);
+        const addr = await signer.getAddress();
+        const enc = await encryptTopUp(deployments.vaultAddress, addr, BigInt(amount) * DECIMALS);
+        await (await vault.topUpVault(BigInt(vaultId), enc.handles[0], enc.inputProof)).wait();
+        sfx.playMint();
+        pushToast(`Topped up ${target.codename} with +${amount} encrypted cSYP.`);
+        await refreshSepoliaState();
+      } catch (err) {
+        pushToast(chainErrorMessage(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [vaults, networkMode, walletAddress, balance, refreshSepoliaState, pushCipherLog, pushToast]
+  );
+
+  const handleDeactivateVault = useCallback(
+    async (vaultId: number) => {
+      const target = vaults.find((v) => v.id === vaultId);
+      if (!target) return;
+
+      if (networkMode === "simulation") {
+        try {
+          const actor = walletAddress ?? SIM_ARCHITECT_ADDR;
+          const res = simDeactivateVault(target, actor);
+          setVaults((prev) => prev.filter((v) => v.id !== vaultId));
+          setBalance((b) => (b ?? 0) + res.refund);
+          setSession((s) => (s?.vaultId === vaultId ? null : s));
+          sfx.playVaultDeploy();
+          pushCipherLog(`Closed ${target.codename}`, res.vault.bountyHandle, "PRIVATE (FHE.allow)");
+          pushToast(`Closed ${target.codename}. Refunded ${res.refund} confidential cSYP.`);
+        } catch (err) {
+          pushToast(chainErrorMessage(err));
+        }
+        return;
+      }
+
+      setBusy(true);
+      try {
+        const { vault } = await connectSepolia();
+        await (await vault.deactivateVault(BigInt(vaultId))).wait();
+        sfx.playVaultDeploy();
+        pushToast(`Closed ${target.codename}. Remaining encrypted bounty refunded.`);
+        await refreshSepoliaState();
+      } catch (err) {
+        pushToast(chainErrorMessage(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [vaults, networkMode, walletAddress, refreshSepoliaState, pushCipherLog, pushToast]
+  );
+
+  const handleEnterReserve = useCallback((chosenMode: NetworkMode) => {
+    setNetworkMode(chosenMode);
+    setEntered(true);
+    sfx.playHeistStart();
+  }, []);
+
+  // PC Strategy Game Keyboard Shortcuts (Enter, 1-4, Esc, R, M, Space)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+
+      if (!entered) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          handleEnterReserve("simulation");
+        }
+        return;
+      }
+
+      if (e.key === "1") {
+        sfx.playClick();
+        setActiveTab((t) => (t === "vaults" ? null : "vaults"));
+      } else if (e.key === "2") {
+        sfx.playClick();
+        setActiveTab((t) => (t === "ops" ? null : "ops"));
+      } else if (e.key === "3") {
+        sfx.playClick();
+        setActiveTab((t) => (t === "architect" ? null : "architect"));
+      } else if (e.key === "4") {
+        sfx.playClick();
+        setActiveTab((t) => (t === "ledger" ? null : "ledger"));
+      } else if (e.key === "Escape") {
+        setActiveTab(null);
+      } else if (e.key.toLowerCase() === "r") {
+        sfx.playClick();
+        setCameraResetNonce((n) => n + 1);
+      } else if (e.key.toLowerCase() === "m") {
+        setMuted((prev) => {
+          const next = !prev;
+          sfx.muted = next;
+          if (!next) sfx.playClick();
+          return next;
+        });
+      } else if (e.key === " " && !busy) {
+        e.preventDefault();
+        if (mode === "crew" && (!session || session.resolved)) {
+          handleStartHeist();
+        } else if (mode === "crew" && session && !session.resolved && selectedSector !== null) {
+          handleExecuteBreach();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [entered, mode, session, selectedSector, busy, handleEnterReserve, handleStartHeist, handleExecuteBreach]);
 
   const outcomeInfo =
     session?.resolved && session.outcomeCode !== undefined
@@ -569,6 +752,9 @@ export default function App() {
     <div className="relative w-screen h-screen overflow-hidden bg-[#141210] select-none">
       {/* Full-Viewport 3D Isometric Night Reserve Compound */}
       <VaultScene3D
+        entered={entered}
+        cameraResetNonce={cameraResetNonce}
+        breachingSector={breachingSector}
         mode={mode}
         session={session}
         selectedSector={selectedSector}
@@ -581,77 +767,99 @@ export default function App() {
         breachFlash={breachFlash}
       />
 
+      {/* Atmospheric Title Screen over Live Orbiting 3D Compound */}
+      {!entered && <TitleOverlay onEnter={handleEnterReserve} />}
+
       {/* Top Art-Deco Ribbon & Frameless Objective */}
-      <TopRibbon
-        networkMode={networkMode}
-        onToggleNetworkMode={(m) => {
-          setNetworkMode(m);
-          setSession(null);
-          pushToast(m === "sepolia" ? "Sepolia Live FHEVM active." : "Simulation mode active.");
-        }}
-        walletAddress={walletAddress}
-        onConnectWallet={handleConnectWallet}
-        balance={balance}
-        balanceHidden={balanceHidden}
-        onToggleBalance={() => setBalanceHidden((h) => !h)}
-        onClaimFaucet={handleClaimFaucet}
-        vault={selectedVault}
-        session={session}
-        mode={mode}
-        selectedSector={selectedSector}
-        muted={muted}
-        onToggleMute={() => {
-          const next = !muted;
-          setMuted(next);
-          sfx.muted = next;
-          if (!next) sfx.playClick();
-        }}
-        busy={busy}
-      />
+      {entered && (
+        <TopRibbon
+          networkMode={networkMode}
+          onToggleNetworkMode={(m) => {
+            setNetworkMode(m);
+            setSession(null);
+            if (m === "sepolia") {
+              refreshSepoliaState();
+            } else {
+              setVaults(createInitialSimVaults());
+              setSelectedVaultId(1);
+              setBalance(1000);
+              pushToast("Simulation mode active.");
+            }
+          }}
+          walletAddress={walletAddress}
+          onConnectWallet={handleConnectWallet}
+          balance={balance}
+          balanceHidden={balanceHidden}
+          onToggleBalance={() => setBalanceHidden((h) => !h)}
+          onClaimFaucet={handleClaimFaucet}
+          vault={selectedVault}
+          session={session}
+          mode={mode}
+          selectedSector={selectedSector}
+          muted={muted}
+          onToggleMute={() => {
+            const next = !muted;
+            setMuted(next);
+            sfx.muted = next;
+            if (!next) sfx.playClick();
+          }}
+          busy={busy}
+        />
+      )}
 
       {/* Collapsible Contextual Dossier (Right) */}
-      <DossierPanel
-        activeTab={activeTab}
-        onClose={() => setActiveTab(null)}
-        vaults={vaults}
-        selectedVaultId={selectedVaultId}
-        onSelectVault={(id) => {
-          setSelectedVaultId(id);
-          setSession(null);
-          setSelectedSector(null);
-        }}
-        session={session}
-        selectedSector={selectedSector}
-        onSelectSector={handleSelectSector}
-        selectedTool={selectedTool}
-        onSelectTool={setSelectedTool}
-        onRunSignalPing={handleRunSignalPing}
-        onRunThermalScan={handleRunThermalScan}
-        onHoverQuadrant={setHoverQuadrant}
-        onHoverLine={setHoverLine}
-        architectBrush={architectBrush}
-        onChangeBrush={setArchitectBrush}
-        architectDraft={architectDraft}
-        onChangeDraft={(patch) => setArchitectDraft((d) => ({ ...d, ...patch }))}
-        onDeployVault={handleDeployVault}
-        cipherLogs={cipherLogs}
-        busy={busy}
-      />
+      {entered && (
+        <DossierPanel
+          activeTab={activeTab}
+          onClose={() => setActiveTab(null)}
+          networkMode={networkMode}
+          walletAddress={walletAddress}
+          vaults={vaults}
+          selectedVaultId={selectedVaultId}
+          onSelectVault={(id) => {
+            setSelectedVaultId(id);
+            setSession(null);
+            setSelectedSector(null);
+          }}
+          onRefreshVaults={refreshSepoliaState}
+          onTopUpVault={handleTopUpVault}
+          onDeactivateVault={handleDeactivateVault}
+          session={session}
+          selectedSector={selectedSector}
+          onSelectSector={handleSelectSector}
+          selectedTool={selectedTool}
+          onSelectTool={setSelectedTool}
+          onRunSignalPing={handleRunSignalPing}
+          onRunThermalScan={handleRunThermalScan}
+          onHoverQuadrant={setHoverQuadrant}
+          onHoverLine={setHoverLine}
+          architectBrush={architectBrush}
+          onChangeBrush={setArchitectBrush}
+          architectDraft={architectDraft}
+          onChangeDraft={(patch) => setArchitectDraft((d) => ({ ...d, ...patch }))}
+          onDeployVault={handleDeployVault}
+          cipherLogs={cipherLogs}
+          busy={busy}
+        />
+      )}
 
       {/* Bottom Art-Deco Medallion Bar & Primary Action */}
-      <BottomTrack
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        mode={mode}
-        vault={selectedVault}
-        session={session}
-        selectedSector={selectedSector}
-        selectedTool={selectedTool}
-        onStartHeist={handleStartHeist}
-        onExecuteBreach={handleExecuteBreach}
-        busy={busy}
-        logCount={cipherLogs.length}
-      />
+      {entered && (
+        <BottomTrack
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          onResetCamera={() => setCameraResetNonce((n) => n + 1)}
+          mode={mode}
+          vault={selectedVault}
+          session={session}
+          selectedSector={selectedSector}
+          selectedTool={selectedTool}
+          onStartHeist={handleStartHeist}
+          onExecuteBreach={handleExecuteBreach}
+          busy={busy}
+          logCount={cipherLogs.length}
+        />
+      )}
 
       {/* Mission Outcome Banner */}
       {session?.resolved && outcomeInfo && (
