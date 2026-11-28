@@ -25,6 +25,9 @@ import {
 } from "../lib/textures";
 
 interface VaultScene3DProps {
+  entered: boolean;
+  cameraResetNonce: number;
+  breachingSector: number | null;
   mode: AppMode;
   session: ActiveSession | null;
   selectedSector: number | null;
@@ -116,6 +119,286 @@ function BlinkingBeacon({ position, color = "#ff4545" }: { position: [number, nu
       <sphereGeometry args={[0.048, 10, 10]} />
       <meshBasicMaterial ref={matRef} color={color} transparent opacity={1} toneMapped={false} />
     </mesh>
+  );
+}
+
+// Soft rising chimney smoke puffs for industrial life
+function ChimneySmoke({ position }: { position: [number, number, number] }) {
+  const puffs = useRef<(THREE.Mesh | null)[]>([]);
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    puffs.current.forEach((m, i) => {
+      if (!m) return;
+      const phase = ((t * 0.28 + i * 0.25) % 1);
+      m.position.y = phase * 1.15;
+      m.position.x = Math.sin(phase * 3.2 + i) * 0.14 + phase * 0.22;
+      const s = 0.45 + phase * 1.4;
+      m.scale.set(s, s * 0.85, s);
+      const mat = m.material as THREE.MeshBasicMaterial;
+      mat.opacity = Math.sin(phase * Math.PI) * 0.22;
+    });
+  });
+
+  return (
+    <group position={position}>
+      {[0, 1, 2, 3].map((i) => (
+        <mesh
+          key={i}
+          ref={(el) => {
+            puffs.current[i] = el;
+          }}
+        >
+          <sphereGeometry args={[0.11, 8, 8]} />
+          <meshBasicMaterial color="#9e968a" transparent opacity={0.15} depthWrite={false} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+// Animated clock hand on Clocktower Hall
+function AnimatedClockHands({
+  position,
+  rotation,
+}: {
+  position: [number, number, number];
+  rotation: [number, number, number];
+}) {
+  const minuteRef = useRef<THREE.Mesh>(null);
+  useFrame((state) => {
+    if (minuteRef.current) {
+      minuteRef.current.rotation.z = -state.clock.elapsedTime * 0.35;
+    }
+  });
+  return (
+    <group position={position} rotation={rotation}>
+      <mesh>
+        <circleGeometry args={[0.22, 20]} />
+        <meshBasicMaterial color="#ffe5ab" toneMapped={false} />
+      </mesh>
+      <mesh position={[0, 0.045, 0.004]}>
+        <boxGeometry args={[0.022, 0.11, 0.004]} />
+        <meshBasicMaterial color="#1f1a14" />
+      </mesh>
+      <mesh ref={minuteRef} position={[0, 0, 0.006]}>
+        <boxGeometry args={[0.016, 0.16, 0.004]} />
+        <meshBasicMaterial color="#1f1a14" />
+      </mesh>
+    </group>
+  );
+}
+
+// Subtle nocturnal rain streaks drifting across the reserve compound
+function NocturnalRain() {
+  const count = 240;
+  const geom = useMemo(() => {
+    const positions = new Float32Array(count * 2 * 3);
+    for (let i = 0; i < count; i++) {
+      const x = (Math.random() - 0.5) * 26;
+      const y = Math.random() * 14;
+      const z = (Math.random() - 0.5) * 26;
+      const idx = i * 6;
+      positions[idx] = x;
+      positions[idx + 1] = y;
+      positions[idx + 2] = z;
+      positions[idx + 3] = x - 0.08;
+      positions[idx + 4] = y - 0.52;
+      positions[idx + 5] = z + 0.05;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    return g;
+  }, []);
+
+  useFrame((_, delta) => {
+    const attr = geom.getAttribute("position") as THREE.BufferAttribute;
+    const arr = attr.array as Float32Array;
+    const fall = delta * 11.5;
+    for (let i = 0; i < count; i++) {
+      const idx = i * 6;
+      arr[idx + 1] -= fall;
+      arr[idx + 4] -= fall;
+      if (arr[idx + 1] < 0) {
+        const y = 12 + Math.random() * 4;
+        arr[idx + 1] = y;
+        arr[idx + 4] = y - 0.52;
+      }
+    }
+    attr.needsUpdate = true;
+  });
+
+  return (
+    <lineSegments geometry={geom}>
+      <lineBasicMaterial color="#b9c6d4" transparent opacity={0.14} depthWrite={false} />
+    </lineSegments>
+  );
+}
+
+// Diegetic ground recon projector framing hovered Quadrant (Q0-Q3) or Row/Col
+function ReconGroundProjector({
+  hoverQuadrant,
+  hoverLine,
+}: {
+  hoverQuadrant: number | null;
+  hoverLine: { isRow: boolean; index: number } | null;
+}) {
+  if (hoverQuadrant !== null) {
+    const qRow = hoverQuadrant >> 1;
+    const qCol = hoverQuadrant & 1;
+    const cx = qCol === 0 ? -2.9 : 2.9;
+    const cz = qRow === 0 ? -2.9 : 2.9;
+    return (
+      <group position={[cx, 0.03, cz]}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[5.15, 5.15]} />
+          <meshBasicMaterial
+            color="#59b57d"
+            transparent
+            opacity={0.12}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+          />
+        </mesh>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
+          <ringGeometry args={[2.45, 2.58, 4]} />
+          <meshBasicMaterial
+            color="#6ee09c"
+            transparent
+            opacity={0.55}
+            toneMapped={false}
+          />
+        </mesh>
+      </group>
+    );
+  }
+
+  if (hoverLine !== null) {
+    const offset =
+      (hoverLine.index - 1.5) * (LOT_SIZE + 0.36) +
+      (hoverLine.index >= 2 ? AVENUES_GAP * 0.5 : -AVENUES_GAP * 0.5);
+    const pos: [number, number, number] = hoverLine.isRow ? [0, 0.032, offset] : [offset, 0.032, 0];
+    const dims: [number, number] = hoverLine.isRow ? [11.4, 2.25] : [2.25, 11.4];
+    return (
+      <mesh position={pos} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={dims} />
+        <meshBasicMaterial
+          color="#d98e32"
+          transparent
+          opacity={0.18}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+        />
+      </mesh>
+    );
+  }
+
+  return null;
+}
+
+// Active infiltration lock-on rings during breach tension sequence
+function BreachLockingRing({ sector }: { sector: number | null }) {
+  const outerRef = useRef<THREE.Mesh>(null);
+  const innerRef = useRef<THREE.Mesh>(null);
+  useFrame((_, delta) => {
+    if (outerRef.current) outerRef.current.rotation.z += delta * 2.4;
+    if (innerRef.current) innerRef.current.rotation.z -= delta * 3.6;
+  });
+  if (sector === null) return null;
+  const [x, z] = sectorToXZ(sector);
+  return (
+    <group position={[x, 1.45, z]}>
+      <mesh ref={outerRef} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.92, 1.02, 24]} />
+        <meshBasicMaterial color="#ebd299" transparent opacity={0.9} side={THREE.DoubleSide} toneMapped={false} />
+      </mesh>
+      <mesh ref={innerRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.12, 0]}>
+        <ringGeometry args={[0.58, 0.66, 6]} />
+        <meshBasicMaterial color="#6ee09c" transparent opacity={0.85} side={THREE.DoubleSide} toneMapped={false} />
+      </mesh>
+      <mesh position={[0, 1.2, 0]}>
+        <cylinderGeometry args={[0.06, 0.52, 2.8, 16, 1, true]} />
+        <meshBasicMaterial
+          color="#ebd299"
+          transparent
+          opacity={0.2}
+          side={THREE.DoubleSide}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+// Smooth camera controller: Title orbit -> isometric entry glide -> R reset
+function CameraRig({
+  entered,
+  cameraResetNonce,
+}: {
+  entered: boolean;
+  cameraResetNonce: number;
+}) {
+  const controlsRef = useRef<any>(null);
+  const transitioningRef = useRef(false);
+  const prevEnteredRef = useRef(entered);
+  const prevResetRef = useRef(cameraResetNonce);
+
+  const defaultPos = useMemo(() => new THREE.Vector3(10.6, 10.4, 11.4), []);
+  const defaultTarget = useMemo(() => new THREE.Vector3(0, 0.35, 0), []);
+
+  useFrame((state, delta) => {
+    if (entered && !prevEnteredRef.current) {
+      transitioningRef.current = true;
+    }
+    prevEnteredRef.current = entered;
+
+    if (cameraResetNonce !== prevResetRef.current) {
+      prevResetRef.current = cameraResetNonce;
+      transitioningRef.current = true;
+    }
+
+    if (!entered) {
+      const a = state.clock.elapsedTime * 0.12;
+      const r = 16.2;
+      state.camera.position.set(Math.cos(a) * r, 10.8, Math.sin(a) * r);
+      state.camera.lookAt(0, 0.4, 0);
+      if (controlsRef.current) {
+        controlsRef.current.target.set(0, 0.4, 0);
+        controlsRef.current.update();
+      }
+      return;
+    }
+
+    if (transitioningRef.current && controlsRef.current) {
+      state.camera.position.lerp(defaultPos, Math.min(1, delta * 3.8));
+      controlsRef.current.target.lerp(defaultTarget, Math.min(1, delta * 4.5));
+      controlsRef.current.update();
+      if (state.camera.position.distanceTo(defaultPos) < 0.08) {
+        transitioningRef.current = false;
+      }
+    }
+  });
+
+  return (
+    <OrbitControls
+      ref={controlsRef}
+      enabled={entered}
+      enableDamping
+      dampingFactor={0.055}
+      rotateSpeed={0.65}
+      zoomSpeed={0.8}
+      enablePan
+      panSpeed={0.6}
+      minDistance={8.0}
+      maxDistance={24}
+      minPolarAngle={0.42}
+      maxPolarAngle={Math.PI / 2.38}
+      target={[0, 0.35, 0]}
+      onStart={() => {
+        transitioningRef.current = false;
+      }}
+    />
   );
 }
 
@@ -469,11 +752,12 @@ function BuildingArchitecture({
             <cylinderGeometry args={[0.09, 0.14, 1.24, 12]} />
             <meshStandardMaterial color="#362c24" roughness={0.88} />
           </mesh>
-          {/* Warm Furnace Glow Vent */}
+          {/* Warm Furnace Glow Vent + Rising Smoke */}
           <mesh position={[0.48, 2.01, -0.42]}>
             <cylinderGeometry args={[0.07, 0.07, 0.03, 10]} />
             <meshBasicMaterial color="#ff8c38" toneMapped={false} />
           </mesh>
+          <ChimneySmoke position={[0.48, 2.06, -0.42]} />
           <RooftopWaterTower position={[-0.42, 0.78, -0.35]} />
         </group>
       );
@@ -604,17 +888,18 @@ function BuildingArchitecture({
             <boxGeometry args={[0.84, 1.06, 0.84]} />
             {facadeMat(0.95)}
           </mesh>
-          {/* 4 Glowing Circular Art-Deco Clock Faces */}
+          {/* 4 Glowing Circular Art-Deco Clock Faces with Animated Hands */}
           {[
-            [0, 1.66, 0.43, 0, 0],
-            [0, 1.66, -0.43, 0, Math.PI],
-            [0.43, 1.66, 0, 0, Math.PI / 2],
-            [-0.43, 1.66, 0, 0, -Math.PI / 2],
-          ].map(([cx, cy, cz, rx, ry], idx) => (
-            <mesh key={idx} position={[cx, cy, cz]} rotation={[rx, ry, 0]}>
-              <circleGeometry args={[0.22, 20]} />
-              <meshBasicMaterial color="#ffe5ab" toneMapped={false} />
-            </mesh>
+            [[0, 1.66, 0.43], [0, 0, 0]],
+            [[0, 1.66, -0.43], [0, Math.PI, 0]],
+            [[0.43, 1.66, 0], [0, Math.PI / 2, 0]],
+            [[-0.43, 1.66, 0], [0, -Math.PI / 2, 0]],
+          ].map(([posArr, rotArr], idx) => (
+            <AnimatedClockHands
+              key={idx}
+              position={posArr as [number, number, number]}
+              rotation={rotArr as [number, number, number]}
+            />
           ))}
           {/* Pyramidal Copper Roof + Spire */}
           <mesh position={[0, 2.18, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
@@ -1485,6 +1770,9 @@ function ReserveCompound(props: VaultScene3DProps) {
       ))}
 
       <ArmoredPatrolCar beamTex={beamTex} shadowTex={shadowTex} />
+      <ReconGroundProjector hoverQuadrant={hoverQuadrant} hoverLine={hoverLine} />
+      <BreachLockingRing sector={props.breachingSector} />
+      <NocturnalRain />
       <ScanningSweep pulse={scanPulse} />
       <BreachBeaconBurst flash={breachFlash} />
     </group>
@@ -1527,19 +1815,7 @@ export const VaultScene3D: React.FC<VaultScene3DProps> = (props) => {
 
         <ReserveCompound {...props} />
 
-        <OrbitControls
-          enableDamping
-          dampingFactor={0.055}
-          rotateSpeed={0.65}
-          zoomSpeed={0.8}
-          enablePan
-          panSpeed={0.6}
-          minDistance={8.0}
-          maxDistance={24}
-          minPolarAngle={0.42}
-          maxPolarAngle={Math.PI / 2.38}
-          target={[0, 0.35, 0]}
-        />
+        <CameraRig entered={props.entered} cameraResetNonce={props.cameraResetNonce} />
 
         <EffectComposer multisampling={4}>
           <Bloom luminanceThreshold={0.92} mipmapBlur intensity={0.48} radius={0.5} />

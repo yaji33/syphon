@@ -152,6 +152,28 @@ class HeistAudioEngine {
     }
   }
 
+  /** Rapid mechanical vault tumbler tension sequence right before breach resolution */
+  playBreachTension() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    for (let i = 0; i < 6; i++) {
+      const t = now + i * 0.085;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(240 + i * 55, t);
+      osc.frequency.exponentialRampToValueAtTime(120 + i * 25, t + 0.06);
+      gain.gain.setValueAtTime(0.065, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.07);
+    }
+  }
+
   /** Heavy vault lock or victory chord on breach resolution */
   playBreachOutcome(outcome: number) {
     const ctx = this.ensureContext();
