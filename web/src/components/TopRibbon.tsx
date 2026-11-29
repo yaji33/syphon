@@ -1,6 +1,14 @@
 import React from "react";
 import { Eye, EyeOff, Coins, Wallet, Droplets, Radio, Volume2, VolumeX } from "lucide-react";
-import { ActiveSession, AppMode, NetworkMode, VaultItem, BUILDING_NAMES, sectorLabel } from "../types/game";
+import {
+  ActiveSession,
+  AppMode,
+  BUILDING_NAMES,
+  NetworkMode,
+  VaultItem,
+  sectorLabel,
+} from "../types/game";
+import { assetUrl } from "../lib/assets";
 
 interface TopRibbonProps {
   networkMode: NetworkMode;
@@ -18,6 +26,19 @@ interface TopRibbonProps {
   muted: boolean;
   onToggleMute: () => void;
   busy: boolean;
+}
+
+/** Hand-illustrated cozy indie rogue portrait */
+function RoguePortrait() {
+  return (
+    <img
+      src={assetUrl("rogue-portrait.jpg")}
+      alt="Woodland Rogue"
+      crossOrigin="anonymous"
+      draggable={false}
+      className="w-12 h-12 shrink-0 rounded-lg border-2 border-[#2b231d] object-cover bg-[#efe7d2]"
+    />
+  );
 }
 
 export const TopRibbon: React.FC<TopRibbonProps> = ({
@@ -38,128 +59,169 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
   busy,
 }) => {
   const shortAddr = walletAddress
-    ? `${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)}`
+    ? `${walletAddress.slice(0, 5)}…${walletAddress.slice(-4)}`
     : null;
 
-  // Concise diegetic objective text (top-left, frameless like Hollywood Animal)
-  let objectiveTitle = vault ? `Target: ${vault.codename}` : "Select a Reserve Vault";
-  let objectiveSub = "Stake cSYP to roll an encrypted Guard Patrol and begin infiltration.";
-
+  let objectiveText = vault
+    ? `Stake ${vault.entryFee} cSYP to scout ${vault.codename}.`
+    : "Pick a hidden shrine to raid.";
   if (mode === "architect") {
-    objectiveTitle = "Architect Blueprint Mode";
-    objectiveSub = "Click buildings across the compound to place encrypted Vault, Decoy & Lasers.";
+    objectiveText = "Click glade tiles to hide Shrine, Mimic & Traps.";
   } else if (session && !session.resolved) {
-    objectiveTitle = `${vault?.codename ?? "Vault"} · ${session.intelRemaining} Intel Remaining`;
-    objectiveSub =
+    objectiveText =
       selectedSector !== null
-        ? `Locked onto ${BUILDING_NAMES[selectedSector]} (${sectorLabel(selectedSector)}). Ready to breach.`
-        : "Run private Recon Scans or click any building on the map to target.";
+        ? `Ready at ${BUILDING_NAMES[selectedSector]} (${sectorLabel(selectedSector)}).`
+        : `Scout with ${session.intelRemaining} Intel or pick a tile.`;
   } else if (session?.resolved) {
-    objectiveTitle =
-      session.outcomeCode === 6 ? "Operation Complete — Vault Syphoned" : "Operation Concluded";
-    objectiveSub = "Encrypted vault blueprint remains concealed onchain.";
+    objectiveText =
+      session.outcomeCode === 6 ? "Relic syphoned! Safe stays hidden." : "Raid ended. Blueprint sealed.";
   }
+
+  const intelLeft = session && !session.resolved ? session.intelRemaining : 0;
+
+  // Crystal-clear 3-step guided mission phase (eliminates UX confusion!)
+  const activeStep =
+    mode === "architect"
+      ? 0
+      : !session || session.resolved
+      ? 1
+      : selectedSector === null
+      ? 2
+      : 3;
 
   return (
     <>
-      {/* Top-Left Frameless Objective Tracker */}
-      <div className="fixed top-5 left-6 z-20 pointer-events-none max-w-xs">
-        <div className="flex items-center gap-2 text-[#e5c98a] font-display text-xs tracking-[0.22em] font-bold">
-          <span className="w-2 h-2 rotate-45 bg-[#d6b672] inline-block" />
-          SYPHON
+      {/* TOP-CENTER: Guided 3-Step Raid Flow Bar */}
+      {mode === "crew" && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-20 hidden lg:flex items-center gap-1.5 indie-card px-2.5 py-1.5">
+          {[
+            { num: 1, label: "START RAID" },
+            { num: 2, label: `SCOUT (${intelLeft}/2)` },
+            { num: 3, label: "PICK & OPEN" },
+          ].map((s, idx) => {
+            const isCurrent = activeStep === s.num;
+            const isDone = activeStep > s.num;
+            return (
+              <React.Fragment key={s.num}>
+                <div
+                  className={`px-2.5 py-1 rounded-md font-mono text-[10px] font-bold flex items-center gap-1.5 transition ${
+                    isCurrent
+                      ? "bg-[#67b87e] text-[#142419] border border-[#2b231d]"
+                      : isDone
+                      ? "bg-[#e6d9bc] text-[#4a7a56]"
+                      : "text-[#8c7b66]"
+                  }`}
+                >
+                  <span>{s.num}.</span>
+                  <span>{s.label}</span>
+                </div>
+                {idx < 2 && <span className="text-[#8c7b66] font-mono text-xs">→</span>}
+              </React.Fragment>
+            );
+          })}
         </div>
-        <div className="mt-2.5 flex items-start gap-2">
-          <span className="mt-1.5 w-2 h-2 rounded-full border border-[#d6b672] shrink-0" />
-          <div>
-            <p className="text-[13px] font-medium text-[#f2e6cf] leading-snug drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
-              {objectiveTitle}
-            </p>
-            <p className="text-[11px] text-[#b8a98e] leading-snug mt-0.5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
-              {objectiveSub}
-            </p>
+      )}
+
+      {/* TOP-LEFT: Cozy Character / Pouch Card (Image 3 "Mira" card style!) */}
+      <div className="fixed top-4 left-4 z-20 indie-card p-2.5 w-[278px] space-y-2">
+        <div className="flex items-center gap-2.5">
+          <RoguePortrait />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-1">
+              <span className="font-pixel text-xs font-bold text-[#2b231d] truncate">SYPHON</span>
+              <button
+                onClick={onConnectWallet}
+                className="px-1.5 py-0.5 rounded border border-[#2b231d]/40 bg-[#e8dcc0] hover:bg-[#fffaf0] font-mono text-[9px] font-bold text-[#3d3126] flex items-center gap-1 cursor-pointer"
+              >
+                <Wallet className="w-2.5 h-2.5" />
+                {shortAddr ?? (networkMode === "simulation" ? "ROGUE" : "CONNECT")}
+              </button>
+            </div>
+
+            {/* Confidential cSYP Pouch Bar */}
+            <div className="mt-1 flex items-center justify-between text-[11px] font-mono font-bold text-[#3d3126]">
+              <span className="flex items-center gap-1">
+                <Coins className="w-3.5 h-3.5 text-[#c78a22]" />
+                {balanceHidden ? "••••" : `${(balance ?? 0).toLocaleString()} cSYP`}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={onToggleBalance}
+                  title={balanceHidden ? "Reveal balance" : "Hide balance"}
+                  className="p-0.5 text-[#6b5a47] hover:text-[#2b231d] cursor-pointer"
+                >
+                  {balanceHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  onClick={onClaimFaucet}
+                  disabled={busy}
+                  title="Mint +1,000 testnet cSYP"
+                  className="px-1.5 py-0.5 rounded border border-[#2b231d] bg-[#ebb44c] hover:brightness-105 text-[9px] font-mono font-bold text-[#2b2012] flex items-center gap-0.5 disabled:opacity-45 cursor-pointer"
+                >
+                  <Droplets className="w-2.5 h-2.5" />
+                  +1K
+                </button>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Top-Center Art-Deco Chamfered Ribbon */}
-      <header className="fixed top-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
-        <div className="deco-ribbon pointer-events-auto flex items-center px-3 py-1.5 gap-3">
-          {/* Vault / Mode Plate */}
-          <div className="flex items-center gap-1.5 pr-3 border-r border-[#d6b672]/25">
+        {/* Intel Diamonds + Network Switch Row */}
+        <div className="pt-1.5 border-t border-[#2b231d]/15 flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-[#4a6b52]">
+            <span>INTEL</span>
+            {[0, 1].map((i) => (
+              <span
+                key={i}
+                className={`w-2.5 h-2.5 rotate-45 border border-[#2b231d] inline-block ${
+                  i < intelLeft ? "bg-[#58d4b4]" : "bg-[#dcd0b6]"
+                }`}
+              />
+            ))}
+          </div>
+
+          <div className="flex rounded-md overflow-hidden border border-[#2b231d]">
             <button
               onClick={() => onToggleNetworkMode("simulation")}
-              className={`px-2.5 py-1 text-[11px] font-mono tracking-wider transition cursor-pointer ${
-                networkMode === "simulation"
-                  ? "bg-[#d6b672] text-[#17130e] font-bold"
-                  : "text-[#a99878] hover:text-[#efe4cf]"
+              className={`px-2 py-0.5 font-mono text-[9px] font-bold cursor-pointer ${
+                networkMode === "simulation" ? "bg-[#2b231d] text-[#f5eedc]" : "bg-[#f5eedc] text-[#5c4e40]"
               }`}
             >
               SIM
             </button>
             <button
               onClick={() => onToggleNetworkMode("sepolia")}
-              className={`px-2.5 py-1 text-[11px] font-mono tracking-wider transition flex items-center gap-1.5 cursor-pointer ${
-                networkMode === "sepolia"
-                  ? "bg-[#59b57d] text-[#0e1711] font-bold"
-                  : "text-[#a99878] hover:text-[#efe4cf]"
+              className={`px-2 py-0.5 font-mono text-[9px] font-bold flex items-center gap-1 cursor-pointer ${
+                networkMode === "sepolia" ? "bg-[#4a9c6d] text-[#fffdf5]" : "bg-[#f5eedc] text-[#5c4e40]"
               }`}
             >
-              <Radio className="w-3 h-3" />
+              <Radio className="w-2.5 h-2.5" />
               SEPOLIA
             </button>
           </div>
-
-          {/* Center Engraved Codename */}
-          <div className="px-2 text-center min-w-[140px]">
-            <div className="font-display text-xs font-bold tracking-[0.18em] text-[#f3dfae]">
-              {vault?.codename ?? "NO TARGET"}
-            </div>
-            <div className="font-mono text-[10px] text-[#a59474]">
-              BUY-IN {vault?.entryFee ?? 0} cSYP · FHEVM
-            </div>
-          </div>
-
-          {/* Confidential Treasury Counter */}
-          <div className="flex items-center gap-2 pl-3 border-l border-[#d6b672]/25">
-            <Coins className="w-3.5 h-3.5 text-[#d6b672]" />
-            <span className="font-mono text-xs font-semibold text-[#f5e9d0]">
-              {balanceHidden ? "••••••" : `${(balance ?? 0).toLocaleString()} cSYP`}
-            </span>
-            <button
-              onClick={onToggleBalance}
-              title={balanceHidden ? "Decrypt balance" : "Conceal balance"}
-              className="text-[#a59474] hover:text-[#ebd299] transition cursor-pointer"
-            >
-              {balanceHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-            </button>
-            <button
-              onClick={onClaimFaucet}
-              disabled={busy}
-              title="Mint 1,000 testnet cSYP"
-              className="ml-1 px-2 py-0.5 text-[10px] font-mono border border-[#d6b672]/45 text-[#ebd299] hover:bg-[#d6b672]/20 transition flex items-center gap-1 disabled:opacity-40 cursor-pointer"
-            >
-              <Droplets className="w-3 h-3" />
-              +1K
-            </button>
-          </div>
         </div>
-      </header>
+      </div>
 
-      {/* Top-Right Compact Audio + Wallet Plate */}
-      <div className="fixed top-4 right-5 z-20 flex items-center gap-2">
+      {/* TOP-RIGHT: Cozy Mission / Objective Card (Image 3 "Victory Conditions" style!) */}
+      <div className="fixed top-4 right-4 z-20 flex items-start gap-2">
+        <div className="indie-card px-3.5 py-2.5 max-w-[260px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-pixel text-[11px] font-bold text-[#2b231d]">
+              {vault?.codename ?? "WOODLAND GLADE"}
+            </span>
+            <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#e5d8ba] text-[#4a3e31]">
+              FHEVM
+            </span>
+          </div>
+          <p className="text-xs text-[#594b3e] mt-1 leading-snug">{objectiveText}</p>
+        </div>
+
         <button
           onClick={onToggleMute}
-          title={muted ? "Unmute Heist SFX" : "Mute Heist SFX"}
-          className="deco-ribbon p-2 text-[#d6b672] hover:bg-[#2a231b] transition cursor-pointer"
+          title={muted ? "Unmute Sound [M]" : "Mute Sound [M]"}
+          className="indie-btn p-2.5 cursor-pointer"
         >
-          {muted ? <VolumeX className="w-4 h-4 text-[#8c7d65]" /> : <Volume2 className="w-4 h-4" />}
-        </button>
-        <button
-          onClick={onConnectWallet}
-          className="deco-ribbon px-3.5 py-2 flex items-center gap-2 text-xs font-mono text-[#ebd299] hover:bg-[#2a231b] transition cursor-pointer"
-        >
-          <Wallet className="w-3.5 h-3.5 text-[#d6b672]" />
-          {shortAddr ?? (networkMode === "simulation" ? "OPERATIVE" : "CONNECT WALLET")}
+          {muted ? <VolumeX className="w-4 h-4 text-[#8c7a66]" /> : <Volume2 className="w-4 h-4 text-[#2b231d]" />}
         </button>
       </div>
     </>

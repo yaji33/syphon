@@ -1,5 +1,5 @@
 import React from "react";
-import { Building2, Radar, Users, Shield, Terminal, Play, Zap, Compass } from "lucide-react";
+import { Map, Radar, Users, Hammer, ScrollText, Play, Zap, Compass } from "lucide-react";
 import {
   ActiveSession,
   AppMode,
@@ -49,28 +49,28 @@ export const BottomTrack: React.FC<BottomTrackProps> = ({
     icon: React.ReactNode;
     badge?: string;
   }[] = [
-    { id: "vaults", keyHint: "1", label: "VAULTS", icon: <Building2 className="w-4 h-4" /> },
+    { id: "vaults", keyHint: "1", label: "Shrines", icon: <Map className="w-4 h-4" /> },
     {
       id: "ops",
       keyHint: "2",
-      label: "RECON & CREW",
+      label: "Scout",
       icon: session && !session.resolved ? <Radar className="w-4 h-4" /> : <Users className="w-4 h-4" />,
       badge: session && !session.resolved ? `${session.intelRemaining}` : undefined,
     },
-    { id: "architect", keyHint: "3", label: "ARCHITECT", icon: <Shield className="w-4 h-4" /> },
+    { id: "architect", keyHint: "3", label: "Build", icon: <Hammer className="w-4 h-4" /> },
     {
       id: "ledger",
       keyHint: "4",
-      label: "FHE LEDGER",
-      icon: <Terminal className="w-4 h-4" />,
+      label: "Scroll",
+      icon: <ScrollText className="w-4 h-4" />,
       badge: logCount > 0 ? `${logCount}` : undefined,
     },
   ];
 
   return (
-    <footer className="fixed bottom-4 left-5 right-5 z-20 flex items-center justify-between gap-4 pointer-events-none">
-      {/* Left Medallion Dock + Camera Reset */}
-      <div className="pointer-events-auto flex items-center gap-2">
+    <footer className="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 max-w-[96vw]">
+      {/* Chunky Cozy Action Dock (Image 3 "Move | Attack | Skill | Item | Wait" style!) */}
+      <div className="indie-card p-1.5 flex items-center gap-1.5">
         {buttons.map((btn) => {
           const isOpen = activeTab === btn.id;
           return (
@@ -80,33 +80,17 @@ export const BottomTrack: React.FC<BottomTrackProps> = ({
                 sfx.playClick();
                 onSelectTab(isOpen ? null : btn.id);
               }}
-              className={`relative group flex items-center gap-2 px-3 py-2.5 border transition cursor-pointer ${
+              className={`relative px-3 py-2 rounded-lg border-2 flex items-center gap-1.5 text-xs font-bold transition cursor-pointer ${
                 isOpen
-                  ? "bg-[#d6b672] text-[#17130e] border-[#f4dfb0] font-bold shadow-[0_0_24px_rgba(214,182,114,0.35)]"
-                  : "bg-[#1b1713]/92 text-[#dfd1b6] border-[#d6b672]/40 hover:border-[#ebd299] hover:bg-[#251f19]"
+                  ? "bg-[#2b231d] text-[#f5eedc] border-[#2b231d]"
+                  : "bg-[#fbf7eb] text-[#2b231d] border-[#2b231d]/30 hover:border-[#2b231d] hover:bg-white"
               }`}
             >
-              <span
-                className={`font-mono text-[9px] px-1 py-0.2 border leading-tight ${
-                  isOpen
-                    ? "border-[#17130e]/35 text-[#17130e]"
-                    : "border-[#d6b672]/25 text-[#8f8066]"
-                }`}
-              >
-                {btn.keyHint}
-              </span>
               {btn.icon}
-              <span className="font-display text-[11px] tracking-[0.14em] font-bold">
-                {btn.label}
-              </span>
+              <span className="font-pixel text-[11px]">{btn.label}</span>
+              <span className="hidden sm:inline font-mono text-[9px] opacity-60">[{btn.keyHint}]</span>
               {btn.badge && (
-                <span
-                  className={`ml-0.5 px-1.5 py-0.5 text-[10px] font-mono leading-none ${
-                    isOpen
-                      ? "bg-[#17130e] text-[#ebd299]"
-                      : "bg-[#59b57d]/25 text-[#85e0a8] border border-[#59b57d]/45"
-                  }`}
-                >
+                <span className="px-1.5 py-0.5 rounded bg-[#5c9e6c] text-[#fffdf5] font-mono text-[9px] leading-none">
                   {btn.badge}
                 </span>
               )}
@@ -120,48 +104,40 @@ export const BottomTrack: React.FC<BottomTrackProps> = ({
             onResetCamera();
           }}
           title="Reset Camera [R]"
-          className="px-2.5 py-2.5 border bg-[#1b1713]/92 text-[#b8a98e] border-[#d6b672]/35 hover:border-[#ebd299] hover:text-[#f3e4c6] transition flex items-center gap-1.5 cursor-pointer"
+          className="px-2.5 py-2 rounded-lg border-2 border-[#2b231d]/30 bg-[#fbf7eb] hover:border-[#2b231d] text-[#2b231d] transition cursor-pointer"
         >
           <Compass className="w-4 h-4" />
-          <span className="font-mono text-[10px] hidden sm:inline">R</span>
         </button>
       </div>
 
-      {/* Decorative Brass Horizontal Rule connecting dock to primary CTA */}
-      <div className="hidden lg:block flex-1 h-[1px] bg-gradient-to-r from-[#d6b672]/40 via-[#d6b672]/15 to-[#d6b672]/40" />
+      {/* Primary Action CTA */}
+      {mode === "crew" && (!session || session.resolved) && vault && (
+        <button
+          onClick={onStartHeist}
+          disabled={busy}
+          className="indie-btn-amber px-5 py-3 font-pixel text-xs font-bold flex items-center gap-2 disabled:opacity-45 cursor-pointer whitespace-nowrap"
+        >
+          <Play className="w-4 h-4 fill-current" />
+          {busy ? "SCOUTING..." : `RAID · ${vault.entryFee} cSYP`}
+        </button>
+      )}
 
-      {/* Right Primary Mission Action Trigger */}
-      <div className="pointer-events-auto flex items-center gap-3">
-        {mode === "crew" && (!session || session.resolved) && vault && (
-          <button
-            onClick={onStartHeist}
-            disabled={busy}
-            className="deco-header px-6 py-2.5 font-display text-xs font-bold tracking-[0.18em] flex items-center gap-2 shadow-[0_8px_28px_rgba(0,0,0,0.65)] hover:brightness-110 transition disabled:opacity-45 cursor-pointer"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            {busy ? "INITIALIZING..." : `START HEIST · ${vault.entryFee} cSYP`}
-          </button>
-        )}
-
-        {mode === "crew" && session && !session.resolved && (
-          <button
-            onClick={onExecuteBreach}
-            disabled={selectedSector === null || busy}
-            className={`px-6 py-2.5 font-display text-xs font-bold tracking-[0.16em] flex items-center gap-2 border transition cursor-pointer disabled:opacity-40 ${
-              selectedSector !== null
-                ? "bg-[#59b57d] text-[#0c1610] border-[#96e3b3] shadow-[0_8px_28px_rgba(89,181,125,0.35)] hover:brightness-110"
-                : "bg-[#1b1713]/92 text-[#a8987b] border-[#d6b672]/35"
-            }`}
-          >
-            <Zap className="w-4 h-4" />
-            {busy
-              ? "RESOLVING IN FHE..."
-              : selectedSector !== null
-              ? `BREACH ${BUILDING_NAMES[selectedSector].toUpperCase()} (${sectorLabel(selectedSector)}) · ${TOOL_META[selectedTool].short}`
-              : "CLICK ANY BUILDING TO BREACH"}
-          </button>
-        )}
-      </div>
+      {mode === "crew" && session && !session.resolved && (
+        <button
+          onClick={onExecuteBreach}
+          disabled={selectedSector === null || busy}
+          className={`px-5 py-3 font-pixel text-xs font-bold flex items-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-45 ${
+            selectedSector !== null ? "indie-btn-primary" : "indie-btn"
+          }`}
+        >
+          <Zap className="w-4 h-4" />
+          {busy
+            ? "RESOLVING FHE..."
+            : selectedSector !== null
+            ? `OPEN ${BUILDING_NAMES[selectedSector].toUpperCase()} (${sectorLabel(selectedSector)}) · ${TOOL_META[selectedTool].short}`
+            : "PICK A GLADE TILE"}
+        </button>
+      )}
     </footer>
   );
 };

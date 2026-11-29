@@ -140,22 +140,22 @@ export interface ArchitectDraft {
 }
 
 export const BUILDING_NAMES: string[] = [
-  "North Gatehouse",
-  "Assay Office",
-  "Telegraph Relay",
-  "East Watchtower",
-  "Bullion Annex",
-  "Grand Rotunda",
-  "Ledger Archive",
-  "Armored Depot",
-  "Mint Foundry",
-  "Director's Wing",
-  "Vault Conservatory",
-  "Guard Barracks",
-  "West Courtyard",
-  "Clocktower Hall",
-  "Loading Dock",
-  "South Checkpost",
+  "Bell Tower",
+  "Old Windmill",
+  "Stone Bakery",
+  "Sage Library",
+  "Herb Apothecary",
+  "Golden Stag Inn",
+  "Glass Conservatory",
+  "Blacksmith Forge",
+  "Market Stalls",
+  "Vine Gazebo",
+  "Cider Tavern",
+  "Campfire Camp",
+  "Mossy Shrine",
+  "Timber Stable",
+  "Honey Apiary",
+  "East Cottage",
 ];
 
 export function sectorLabel(pos: number): string {

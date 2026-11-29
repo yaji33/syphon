@@ -28,9 +28,9 @@ function randSector(exclude?: number): number {
 
 export function createInitialSimVaults(): VaultItem[] {
   const specs = [
-    { id: 1, codename: "OBSIDIAN-01", tier: 1, entryFee: 25, bounty: 500, attempts: 14, breaches: 3 },
-    { id: 2, codename: "NEON-CITADEL", tier: 2, entryFee: 50, bounty: 1200, attempts: 29, breaches: 4 },
-    { id: 3, codename: "BLACK-SPIRE", tier: 3, entryFee: 100, bounty: 2500, attempts: 41, breaches: 2 },
+    { id: 1, codename: "OAKHAVEN", tier: 1, entryFee: 25, bounty: 500, attempts: 14, breaches: 3 },
+    { id: 2, codename: "BELLTOWER", tier: 2, entryFee: 50, bounty: 1200, attempts: 29, breaches: 4 },
+    { id: 3, codename: "ELDERMILL", tier: 3, entryFee: 100, bounty: 2500, attempts: 41, breaches: 2 },
   ];
 
   return specs.map((s) => {

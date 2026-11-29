@@ -2,30 +2,30 @@
 
 @layer base {
   :root {
-    --font-display: "Cinzel", Georgia, serif;
-    --font-body: "DM Sans", system-ui, sans-serif;
+    --font-pixel: "Silkscreen", monospace;
+    --font-body: "Fredoka", system-ui, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
-    --noir-bg: #141210;
-    --noir-panel: #1b1713;
-    --noir-surface: #231e18;
-    --brass: #d6b672;
-    --brass-bright: #ebd299;
-    --brass-dim: #7a6439;
-    --parchment: #efe4cf;
-    --sage: #59b57d;
-    --amber: #d98e32;
-    --crimson: #c74646;
+    --ink: #2b231d;
+    --parchment: #f4ecd8;
+    --parchment-deep: #e8dcc0;
+    --parchment-light: #fbf7eb;
+    --moss: #5c9e6c;
+    --teal-tile: #4cb59c;
+    --coral: #d96b52;
+    --amber: #e2a43b;
+    --wood: #6e4e35;
   }
 
   body {
     font-family: var(--font-body);
-    background-color: var(--noir-bg);
-    color: var(--parchment);
+    background-color: #1b2920;
+    color: var(--ink);
   }
 
-  .font-display {
-    font-family: var(--font-display);
+  .font-display,
+  .font-pixel {
+    font-family: var(--font-pixel);
   }
 
   .font-mono {
@@ -34,53 +34,92 @@
   }
 }
 
-/* Art-Deco Dossier Frame */
-.deco-panel {
-  background: linear-gradient(180deg, rgba(28, 23, 19, 0.96) 0%, rgba(20, 17, 14, 0.96) 100%);
-  border: 1px solid rgba(214, 182, 114, 0.42);
+/* Crisp Hand-Inked Cozy Indie Parchment Cards (inspired by Image 3) */
+.indie-card {
+  background: var(--parchment);
+  color: var(--ink);
+  border: 2.5px solid var(--ink);
+  border-radius: 10px;
   box-shadow:
-    0 20px 50px rgba(0, 0, 0, 0.72),
-    inset 0 0 0 1px rgba(214, 182, 114, 0.12);
+    3px 4px 0px rgba(32, 24, 18, 0.85),
+    inset 0 2px 0 rgba(255, 255, 255, 0.65);
 }
 
-.deco-header {
-  background: linear-gradient(180deg, #e5c98a 0%, #c4a15a 100%);
-  color: #17130e;
+.indie-card-dark {
+  background: #2c241e;
+  color: #f4ecd8;
+  border: 2.5px solid #181310;
+  border-radius: 10px;
+  box-shadow: 3px 4px 0px rgba(18, 14, 10, 0.8);
 }
 
-.deco-ribbon {
-  background: linear-gradient(180deg, rgba(30, 25, 20, 0.95) 0%, rgba(20, 17, 13, 0.96) 100%);
-  border: 1px solid rgba(214, 182, 114, 0.48);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+.indie-btn {
+  background: var(--parchment-light);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: 0 3px 0 var(--ink);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.12s ease;
+}
+.indie-btn:hover:not(:disabled) {
+  background: #fffdf7;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 var(--ink);
+}
+.indie-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--ink);
 }
 
-.deco-chamfer {
-  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
+.indie-btn-primary {
+  background: #67b87e;
+  color: #19241b;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: 0 3px 0 var(--ink);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
+}
+.indie-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 var(--ink);
+}
+.indie-btn-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--ink);
 }
 
-.deco-octagon {
-  clip-path: polygon(
-    28% 0%,
-    72% 0%,
-    100% 28%,
-    100% 72%,
-    72% 100%,
-    28% 100%,
-    0% 72%,
-    0% 28%
-  );
+.indie-btn-amber {
+  background: #ebb44c;
+  color: #2b2012;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: 0 3px 0 var(--ink);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
+}
+.indie-btn-amber:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.pixel-art {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #141210;
+  background: #e5d8ba;
+  border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(214, 182, 114, 0.35);
+  background: #8c7558;
+  border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(214, 182, 114, 0.65);
+  background: #5c4b37;
 }
