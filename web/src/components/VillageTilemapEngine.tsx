@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
 import {
   ActiveSession,
   AppMode,
@@ -7,7 +8,15 @@ import {
   sectorInQuadrant,
   sectorLabel,
 } from "../types/game";
-import { BuildingSpriteKey, PropSpriteKey, SpriteAtlas, loadSpriteAtlas } from "../lib/sprites";
+import {
+  BuildingSpriteKey,
+  PropSpriteKey,
+  SpriteAtlas,
+  getBiomeThemedSprite,
+  isBiomeSpritesWarmed,
+  loadSpriteAtlas,
+  prewarmBiomeSpritesAsync,
+} from "../lib/sprites";
 
 export interface WorldHudSettings {
   showMinimap: boolean;
@@ -441,61 +450,191 @@ function buildPixelTerrainBundle(
   }
   ctx.putImageData(imgData, 0, 0);
 
-  // Varied hand-crafted pixel grass tufts, 3-leaf clovers, tiny pebbles & wildflowers
-  for (let i = 0; i < 1650; i++) {
-    const gx = Math.floor(rand() * (pw - 4)) + 2;
-    const gy = Math.floor(rand() * (ph - 4)) + 2;
+  // 1B. Soft organic turf variation patches & snowdrift contours (breaks up flat meadow uniformity!)
+  const patchLight =
+    biome.id === "winter"
+      ? "rgba(255, 255, 255, 0.34)"
+      : biome.id === "autumn"
+      ? "rgba(232, 186, 102, 0.22)"
+      : biome.id === "twilight"
+      ? "rgba(104, 186, 168, 0.16)"
+      : "rgba(186, 224, 114, 0.22)";
+  const patchShade =
+    biome.id === "winter"
+      ? "rgba(154, 188, 210, 0.24)"
+      : biome.id === "autumn"
+      ? "rgba(130, 82, 34, 0.18)"
+      : biome.id === "twilight"
+      ? "rgba(24, 52, 62, 0.24)"
+      : "rgba(74, 122, 54, 0.18)";
+  for (let i = 0; i < 280; i++) {
+    const px = Math.floor(rand() * (pw - 24)) + 12;
+    const py = Math.floor(rand() * (ph - 20)) + 10;
+    const rx = 5 + Math.floor(rand() * 11);
+    const ry = 3 + Math.floor(rand() * 7);
+    ctx.fillStyle = i % 2 === 0 ? patchLight : patchShade;
+    for (let dy = -ry; dy <= ry; dy++) {
+      for (let dx = -rx; dx <= rx; dx++) {
+        const d2 = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
+        if (d2 < 0.85 && (((px + dx + py + dy) & 1) === 0 || d2 < 0.45)) {
+          ctx.fillRect(px + dx, py + dy, 1, 1);
+        }
+      }
+    }
+  }
+
+  // 1C. Rich hand-crafted pixel grass clumps, clover rosettes, sunlit tips, mossy pebbles & snowdrifts
+  const tipHighlight =
+    biome.id === "winter"
+      ? "#f4fafd"
+      : biome.id === "autumn"
+      ? "#ecc26c"
+      : biome.id === "twilight"
+      ? "#76c9b4"
+      : "#c6e37a";
+  for (let i = 0; i < 2900; i++) {
+    const gx = Math.floor(rand() * (pw - 8)) + 4;
+    const gy = Math.floor(rand() * (ph - 8)) + 4;
     const kind = rand();
-    if (kind < 0.52) {
-      // Multi-blade swaying grass tuft
+    if (biome.id === "winter") {
+      if (kind < 0.48) {
+        // Crisp wind-carved snowdrift ripple
+        const len = 4 + Math.floor(rand() * 5);
+        ctx.fillStyle = "rgba(146, 178, 200, 0.55)";
+        ctx.fillRect(gx, gy + 1, len, 1);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+        ctx.fillRect(gx + 1, gy, len - 1, 1);
+      } else if (kind < 0.76) {
+        // Frosted alpine grass tuft poking through snow
+        ctx.fillStyle = biome.bladeColor;
+        ctx.fillRect(gx, gy, 1, 2);
+        ctx.fillRect(gx + 2, gy - 1, 1, 3);
+        ctx.fillStyle = tipHighlight;
+        ctx.fillRect(gx + 2, gy - 1, 1, 1);
+      } else {
+        // Frost-dusted stone pebble
+        ctx.fillStyle = "rgba(92, 114, 130, 0.45)";
+        ctx.fillRect(gx, gy, 2, 2);
+        ctx.fillStyle = "#eef6fa";
+        ctx.fillRect(gx, gy, 2, 1);
+      }
+    } else if (kind < 0.42) {
+      // Rich 3-to-4 blade meadow grass clump with root shadow & sunlit tip
+      ctx.fillStyle = "rgba(38, 62, 28, 0.24)";
+      ctx.fillRect(gx, gy + 2, 5, 1);
       ctx.fillStyle = biome.bladeColor;
       ctx.fillRect(gx, gy, 1, 2);
       ctx.fillRect(gx + 2, gy - 1, 1, 3);
-      if (rand() > 0.4) ctx.fillRect(gx + 4, gy, 1, 2);
-      ctx.fillStyle = biome.grass[0];
-      ctx.fillRect(gx + 1, gy - 1, 1, 1);
-    } else if (kind < 0.76) {
-      // Tiny 3-leaf pixel clover patch
+      ctx.fillRect(gx + 4, gy, 1, 2);
+      ctx.fillStyle = tipHighlight;
+      ctx.fillRect(gx + 2, gy - 1, 1, 1);
+      if (rand() > 0.5) ctx.fillRect(gx + 4, gy, 1, 1);
+    } else if (kind < 0.66) {
+      // Lush 4-leaf clover rosette
       ctx.fillStyle = biome.bladeColor;
       ctx.fillRect(gx, gy, 1, 1);
       ctx.fillRect(gx + 2, gy, 1, 1);
       ctx.fillRect(gx + 1, gy - 1, 1, 1);
-    } else {
-      // Tiny mossy ground pebble
-      ctx.fillStyle = "rgba(62, 54, 42, 0.28)";
+      ctx.fillRect(gx + 1, gy + 1, 1, 1);
+      ctx.fillStyle = tipHighlight;
+      ctx.fillRect(gx + 1, gy, 1, 1);
+    } else if (kind < 0.84) {
+      // Soft mossy stone pebble with sunlit top edge
+      ctx.fillStyle = "rgba(62, 54, 42, 0.34)";
+      ctx.fillRect(gx, gy + 1, 3, 1);
+      ctx.fillStyle = "rgba(146, 138, 122, 0.45)";
       ctx.fillRect(gx, gy, 2, 1);
+    } else if (kind < 0.94) {
+      // Fine short turf blades
+      ctx.fillStyle = biome.bladeColor;
+      ctx.fillRect(gx, gy, 1, 2);
+      ctx.fillStyle = tipHighlight;
+      ctx.fillRect(gx + 1, gy, 1, 1);
+    } else {
+      // Tiny woodland twig or forest toadstool speck
+      ctx.fillStyle = "rgba(92, 66, 44, 0.48)";
+      ctx.fillRect(gx, gy, 3, 1);
+      ctx.fillRect(gx + 2, gy + 1, 2, 1);
     }
   }
 
-  // Varied meadow wildflowers / autumn fallen leaves / winter snow flecks
-  const meadowPetals =
+  // Rich variety of meadow wildflowers (daisies, lavender spikes, tulips, poppies, buttercups, forget-me-nots, snowdrops)
+  const meadowSpecies =
     biome.id === "winter"
-      ? ["#ffffff", "#e3f2fa", "#a8d2e6"]
+      ? [
+          { type: "snowdrop", petal: "#f4fbff", center: "#94cde6" },
+          { type: "holly", petal: "#c93b3b", center: "#f7887e" },
+          { type: "crystal", petal: "#d6eefc", center: "#ffffff" },
+        ]
       : biome.id === "autumn"
-      ? ["#d96b38", "#e89c3a", "#c44d34", "#f0c24f"]
+      ? [
+          { type: "leaf", petal: "#d96b38", center: "#f0a64f" },
+          { type: "leaf", petal: "#e89c3a", center: "#ffd166" },
+          { type: "heather", petal: "#a84c7c", center: "#e08eb8" },
+          { type: "marigold", petal: "#f0b429", center: "#a84a18" },
+          { type: "daisy", petal: "#fff3d6", center: "#d9822b" },
+        ]
       : biome.id === "twilight"
-      ? ["#78f0d0", "#c4a8ff", "#fff4c8"]
-      : ["#fff7df", "#ffd452", "#f28478", "#f7b5c6", "#9fd8ff"];
-  const autumnLeaves = ["#d96b38", "#e89c3a", "#c44d34", "#f0c24f"];
-  for (let i = 0; i < 680; i++) {
-    const fx = Math.floor(rand() * (pw - 6)) + 3;
-    const fy = Math.floor(rand() * (ph - 6)) + 3;
-    const isAutumnPatch = biome.id === "autumn" || (biome.id === "spring" && fy > southStartY);
-    const palette = isAutumnPatch ? autumnLeaves : meadowPetals;
-    const col = palette[Math.floor(rand() * palette.length)];
-    // Cluster 1-2 blossoms together for organic meadow richness
-    const cluster = rand() > 0.55 ? 2 : 1;
+      ? [
+          { type: "lavender", petal: "#b594ff", center: "#e8dcff" },
+          { type: "daisy", petal: "#78f0d0", center: "#e0fff7" },
+          { type: "tulip", petal: "#6ec4ff", center: "#d4f0ff" },
+          { type: "daisy", petal: "#fff4c8", center: "#f2c14e" },
+        ]
+      : [
+          { type: "daisy", petal: "#fff7df", center: "#e8a324" },
+          { type: "poppy", petal: "#e64f45", center: "#3b231e" },
+          { type: "lavender", petal: "#9d7be8", center: "#d4c2ff" },
+          { type: "tulip", petal: "#f593b2", center: "#ffd1e0" },
+          { type: "buttercup", petal: "#ffd447", center: "#c97a16" },
+          { type: "forgetmenot", petal: "#7ec8ff", center: "#fff3a1" },
+        ];
+
+  for (let i = 0; i < 1150; i++) {
+    const fx = Math.floor(rand() * (pw - 10)) + 5;
+    const fy = Math.floor(rand() * (ph - 10)) + 5;
+    const sp = meadowSpecies[Math.floor(rand() * meadowSpecies.length)];
+    const cluster = rand() > 0.68 ? 3 : rand() > 0.36 ? 2 : 1;
     for (let k = 0; k < cluster; k++) {
-      const cx = fx + k * 3;
-      const cy = fy + k * 2;
-      ctx.fillStyle = col;
-      if (isAutumnPatch || biome.id === "winter") {
+      const cx = fx + (k === 1 ? 3 : k === 2 ? -3 : 0);
+      const cy = fy + (k === 1 ? 2 : k === 2 ? 3 : 0);
+      if (sp.type === "leaf" || sp.type === "crystal") {
+        ctx.fillStyle = sp.petal;
         ctx.fillRect(cx, cy, 2, 1);
         ctx.fillRect(cx + 1, cy + 1, 2, 1);
+      } else if (sp.type === "lavender" || sp.type === "heather") {
+        // Tall upright spike blossom
+        ctx.fillStyle = biome.bladeColor;
+        ctx.fillRect(cx, cy + 1, 1, 2);
+        ctx.fillStyle = sp.petal;
+        ctx.fillRect(cx, cy - 2, 1, 3);
+        ctx.fillRect(cx - 1, cy - 1, 3, 1);
+        ctx.fillStyle = sp.center;
+        ctx.fillRect(cx, cy - 2, 1, 1);
+      } else if (sp.type === "tulip" || sp.type === "snowdrop") {
+        // Cupped bell/tulip blossom on slender stem
+        ctx.fillStyle = biome.bladeColor;
+        ctx.fillRect(cx, cy + 1, 1, 2);
+        ctx.fillRect(cx + 1, cy + 2, 1, 1);
+        ctx.fillStyle = sp.petal;
+        ctx.fillRect(cx - 1, cy - 1, 3, 2);
+        ctx.fillStyle = sp.center;
+        ctx.fillRect(cx, cy - 1, 1, 1);
+      } else if (sp.type === "holly") {
+        // Frostvale winter holly berry cluster
+        ctx.fillStyle = "#3c694d";
+        ctx.fillRect(cx - 1, cy, 3, 2);
+        ctx.fillStyle = sp.petal;
+        ctx.fillRect(cx, cy, 1, 1);
+        ctx.fillRect(cx + 1, cy - 1, 1, 1);
       } else {
+        // Classic 4-petal wildflower with stem & center
+        ctx.fillStyle = biome.bladeColor;
+        ctx.fillRect(cx, cy + 1, 1, 2);
+        ctx.fillStyle = sp.petal;
         ctx.fillRect(cx - 1, cy, 3, 1);
         ctx.fillRect(cx, cy - 1, 1, 3);
-        ctx.fillStyle = "#df9928";
+        ctx.fillStyle = sp.center;
         ctx.fillRect(cx, cy, 1, 1);
       }
     }
@@ -787,24 +926,62 @@ function buildPixelTerrainBundle(
     drawPixelRibbon(lagoonPts, 11, biome.pondDeep);
   }
 
-  // 3B. 3D RECESSED WATER DEPTH PASS (Sunken vertical embankment wall + cast shadow along every north shore!)
-  const wallColor = biome.id === "winter" ? "#7e99ab" : "#6e5233";
-  const shadowColor = biome.id === "winter" ? "rgba(38, 86, 118, 0.34)" : "rgba(18, 62, 84, 0.32)";
-  for (let y = 4; y < ph - 1; y++) {
+  // 3B. 3D RECESSED WATER DEPTH PASS (2-tier sunken embankment + cast shadow + shoreline foam + caustics + submerged river stones!)
+  const wallTopColor = biome.id === "winter" ? "#5f7c91" : "#543d25";
+  const wallFaceColor = biome.id === "winter" ? "#89a5b8" : "#7a5b38";
+  const shadowColor = biome.id === "winter" ? "rgba(32, 74, 106, 0.36)" : "rgba(14, 56, 78, 0.34)";
+  const causticColor =
+    biome.id === "winter"
+      ? "rgba(225, 246, 255, 0.24)"
+      : biome.id === "twilight"
+      ? "rgba(118, 238, 218, 0.2)"
+      : "rgba(186, 246, 250, 0.24)";
+  const shoreFoamHighlight = biome.id === "winter" ? "rgba(244, 251, 255, 0.72)" : "rgba(228, 252, 252, 0.65)";
+
+  for (let y = 5; y < ph - 2; y++) {
     const rowOff = y * pw;
-    for (let x = 0; x < pw; x++) {
+    for (let x = 2; x < pw - 2; x++) {
       if (waterMask[rowOff + x] !== 1) continue;
-      // If land is directly above (1..3px north), draw a 3D sunken vertical earthen cliff wall!
-      if (waterMask[(y - 1) * pw + x] === 0 || waterMask[(y - 2) * pw + x] === 0) {
-        ctx.fillStyle = wallColor;
+      const landN1 = waterMask[(y - 1) * pw + x] === 0;
+      const landN2 = waterMask[(y - 2) * pw + x] === 0;
+      const landN3 = waterMask[(y - 3) * pw + x] === 0;
+      const landN4 = waterMask[(y - 4) * pw + x] === 0;
+      const landS1 = waterMask[(y + 1) * pw + x] === 0;
+      const landW1 = waterMask[rowOff + x - 1] === 0;
+      const landE1 = waterMask[rowOff + x + 1] === 0;
+
+      if (landN1) {
+        // Dark undercut bank lip directly below north grass edge
+        ctx.fillStyle = wallTopColor;
         ctx.fillRect(x, y, 1, 1);
-      } else if (waterMask[(y - 3) * pw + x] === 0 || waterMask[(y - 4) * pw + x] === 0) {
+      } else if (landN2) {
+        // Sunken vertical earthen/ice cliff face
+        ctx.fillStyle = wallFaceColor;
+        ctx.fillRect(x, y, 1, 1);
+      } else if (landN3 || landN4) {
+        // Soft water-surface cast shadow beneath north embankment
         ctx.fillStyle = shadowColor;
         ctx.fillRect(x, y, 1, 1);
-      } else if (rand() > 0.996) {
-        // Subtle submerged river pebbles visible in the clear water!
-        ctx.fillStyle = "rgba(36, 78, 92, 0.45)";
-        ctx.fillRect(x, y, 2, 1);
+      } else if (landS1 || landW1 || landE1) {
+        // Crisp broken shoreline foam crest lapping the east/west/south edges
+        if (((x * 3 + y * 5) & 3) < 2) {
+          ctx.fillStyle = shoreFoamHighlight;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      } else {
+        // Luminous underwater caustic light lattice in open water
+        const caustic =
+          Math.sin(x * 0.19 + y * 0.13) + Math.cos(x * 0.11 - y * 0.23) + Math.sin((x - y) * 0.08);
+        if (caustic > 1.72) {
+          ctx.fillStyle = causticColor;
+          ctx.fillRect(x, y, 1, 1);
+        } else if (rand() > 0.992) {
+          // Smooth submerged river stone (dark underwater base + soft sunlit top)
+          ctx.fillStyle = "rgba(24, 68, 82, 0.44)";
+          ctx.fillRect(x, y + 1, 3, 1);
+          ctx.fillStyle = "rgba(96, 154, 166, 0.48)";
+          ctx.fillRect(x, y, 2, 1);
+        }
       }
     }
   }
@@ -829,10 +1006,110 @@ function buildPixelTerrainBundle(
     fillSolidRect(bx - halfLen + 8, by - deckHalfH - 18, bx + halfLen - 8, by - deckHalfH - 2, 1);
     fillSolidRect(bx - halfLen + 8, by + deckHalfH + 2, bx + halfLen - 8, by + deckHalfH + 18, 1);
   };
-  const carveVerticalBridge = (bx: number, by: number, deckHalfW: number, halfLen: number) => {
-    fillSolidRect(bx - deckHalfW, by - halfLen, bx + deckHalfW, by + halfLen, 0);
-    fillSolidRect(bx - deckHalfW - 18, by - halfLen + 8, bx - deckHalfW - 2, by + halfLen - 8, 1);
-    fillSolidRect(bx + deckHalfW + 2, by - halfLen + 8, bx + deckHalfW + 18, by + halfLen - 8, 1);
+  const drawVerticalTimberBridge = (bx: number, yTop: number, yBottom: number, deckHalfW: number) => {
+    // Carve exact walkable deck & solid left/right railings
+    fillSolidRect(bx - deckHalfW, yTop - 10, bx + deckHalfW, yBottom + 10, 0);
+    fillSolidRect(bx - deckHalfW - 18, yTop + 6, bx - deckHalfW - 2, yBottom - 6, 1);
+    fillSolidRect(bx + deckHalfW + 2, yTop + 6, bx + deckHalfW + 18, yBottom - 6, 1);
+
+    const cx = p(bx);
+    const ty = p(yTop);
+    const by = p(yBottom);
+    const hw = p(deckHalfW);
+    const isWinter = biome.id === "winter";
+    const outline = "#2b2019";
+    const woodDark = isWinter ? "#594333" : "#5c3b22";
+    const woodMid = isWinter ? "#8c694b" : "#9c673b";
+    const woodLit = isWinter ? "#ad8662" : "#bd8552";
+    const postTop = isWinter ? "#edf6fa" : "#cfa06e";
+    const railColor = isWinter ? "#7a5b40" : "#80502a";
+    const snowEdge = "#eaf4fa";
+    const snowShade = "#c4dae8";
+
+    // 1. Cast shadow onto water beneath the bridge
+    ctx.fillStyle = isWinter ? "rgba(24, 58, 84, 0.36)" : "rgba(18, 44, 58, 0.34)";
+    ctx.fillRect(cx - hw - 2, ty + 2, hw * 2 + 7, by - ty - 1);
+
+    // 2. Submerged timber pilings with crisp water-line foam rings
+    for (let py = ty + 8; py <= by - 8; py += 14) {
+      for (const side of [-1, 1]) {
+        const px = cx + side * (hw + 1);
+        ctx.fillStyle = outline;
+        ctx.fillRect(px - 1, py, 3, 5);
+        ctx.fillStyle = woodDark;
+        ctx.fillRect(px, py, 1, 4);
+        ctx.fillStyle = isWinter ? "rgba(235, 248, 255, 0.8)" : "rgba(216, 250, 252, 0.72)";
+        ctx.fillRect(px - 2, py + 4, 5, 1);
+      }
+    }
+
+    // 3. Stone/earth anchor abutments at both north & south banks
+    for (const ay of [ty - 2, by - 1]) {
+      ctx.fillStyle = outline;
+      ctx.fillRect(cx - hw - 3, ay, hw * 2 + 6, 4);
+      ctx.fillStyle = isWinter ? "#8fa2b0" : "#8f8578";
+      ctx.fillRect(cx - hw - 2, ay + 1, hw * 2 + 4, 2);
+      ctx.fillStyle = isWinter ? "#d7e6f0" : "#b8ae9e";
+      ctx.fillRect(cx - hw - 1, ay + 1, hw * 2 + 2, 1);
+    }
+
+    // 4. Outer timber stringer beams & weathered horizontal planks
+    ctx.fillStyle = outline;
+    ctx.fillRect(cx - hw - 2, ty, hw * 2 + 4, by - ty + 1);
+    for (let y = ty + 1; y < by; y++) {
+      const plankIdx = Math.floor((y - ty) / 3);
+      const isSeam = (y - ty) % 3 === 0;
+      if (isSeam) {
+        ctx.fillStyle = woodDark;
+        ctx.fillRect(cx - hw - 1, y, hw * 2 + 2, 1);
+      } else {
+        const isLitRow = (y - ty) % 3 === 1;
+        ctx.fillStyle = isLitRow
+          ? plankIdx % 2 === 0
+            ? woodLit
+            : woodMid
+          : woodMid;
+        ctx.fillRect(cx - hw - 1, y, hw * 2 + 2, 1);
+        // Subtle plank grain variation + iron nail dots near railing edges
+        if (isLitRow) {
+          ctx.fillStyle = woodDark;
+          ctx.fillRect(cx - hw + 1, y, 1, 1);
+          ctx.fillRect(cx + hw - 2, y, 1, 1);
+          if (isWinter) {
+            // Crisp snowdrift tucked along both outer edges of the planks
+            ctx.fillStyle = snowEdge;
+            ctx.fillRect(cx - hw, y, 2 + (plankIdx % 2), 1);
+            ctx.fillRect(cx + hw - 2 - ((plankIdx + 1) % 2), y, 2 + ((plankIdx + 1) % 2), 1);
+          }
+        }
+      }
+    }
+
+    // 5. Left & right sturdy timber railings with posts & snow caps
+    for (const side of [-1, 1]) {
+      const rx = side === -1 ? cx - hw - 2 : cx + hw;
+      // Continuous handrail beam
+      ctx.fillStyle = outline;
+      ctx.fillRect(rx, ty - 2, 3, by - ty + 3);
+      ctx.fillStyle = railColor;
+      ctx.fillRect(rx + 1, ty - 1, 1, by - ty + 1);
+      if (isWinter) {
+        // Snow resting along the top of the handrail
+        for (let sy = ty; sy < by; sy += 2) {
+          ctx.fillStyle = sy % 4 === 0 ? snowEdge : snowShade;
+          ctx.fillRect(rx + 1, sy, 1, 1);
+        }
+      }
+      // Heavy vertical railing posts spaced evenly from bank to bank
+      for (let py = ty; py <= by; py += 12) {
+        ctx.fillStyle = outline;
+        ctx.fillRect(rx - 1, py - 3, 5, 6);
+        ctx.fillStyle = woodMid;
+        ctx.fillRect(rx, py - 2, 3, 4);
+        ctx.fillStyle = postTop;
+        ctx.fillRect(rx, py - 2, 3, isWinter ? 2 : 1);
+      }
+    }
   };
 
   if (biome.id === "spring") {
@@ -841,12 +1118,13 @@ function buildPixelTerrainBundle(
     fillSolidRect(PLAZA_CX - 1375, PLAZA_CY - 235, PLAZA_CX - 1255, PLAZA_CY - 185, 0);
   } else if (biome.id === "autumn") {
     carveHorizontalBridge(PLAZA_CX + 1220, PLAZA_CY, 145, 34);
-    carveVerticalBridge(PLAZA_CX, PLAZA_CY + 1045, 36, 140);
+    drawVerticalTimberBridge(PLAZA_CX, PLAZA_CY + 935, PLAZA_CY + 1155, 42);
   } else if (biome.id === "winter") {
-    carveVerticalBridge(PLAZA_CX, PLAZA_CY - 825, 36, 150);
+    // Bank-to-bank snow-capped timber bridge connecting the south snow shore to the north snow island!
+    drawVerticalTimberBridge(PLAZA_CX, PLAZA_CY - 1016, PLAZA_CY - 764, 42);
   } else {
     carveHorizontalBridge(PLAZA_CX + 1250, PLAZA_CY, 145, 34);
-    carveVerticalBridge(PLAZA_CX, PLAZA_CY + 1030, 36, 140);
+    drawVerticalTimberBridge(PLAZA_CX, PLAZA_CY + 920, PLAZA_CY + 1140, 42);
   }
 
   // Mark solid building foundation footprints (leaving the front doorstep cleanly walkable!)
@@ -1050,6 +1328,218 @@ interface DustPuff {
   born: number;
 }
 
+/** Animated 16-bit pixel-art postcard diorama for the realm loading overlay */
+const RealmPreviewDiorama: React.FC<{ biome: RealmBiome; atlas: SpriteAtlas | null }> = ({
+  biome,
+  atlas,
+}) => {
+  const previewRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = previewRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const W = 160;
+    const H = 80;
+    let raf = 0;
+
+    const skyBands: Record<string, [string, string, string, string]> = {
+      spring: ["#58a8d8", "#7ec4e6", "#b3e0f2", "#dcf2f7"],
+      autumn: ["#b85d3b", "#d98245", "#edb064", "#f7d494"],
+      winter: ["#7a9eb8", "#9ec0d6", "#c6deeb", "#e3f0f7"],
+      twilight: ["#141c33", "#1e2c4a", "#2a4163", "#385b75"],
+    };
+    const bands = skyBands[biome.id] ?? skyBands.spring;
+
+    const drawFrame = (now: number) => {
+      const t = now * 0.001;
+      ctx.imageSmoothingEnabled = false;
+
+      // 1. Multi-band dithered pixel sky
+      const bandH = 14;
+      for (let b = 0; b < 4; b++) {
+        ctx.fillStyle = bands[b];
+        ctx.fillRect(0, b * bandH, W, bandH + 2);
+        if (b < 3) {
+          // 1px dithered horizon blend between sky bands
+          ctx.fillStyle = bands[b + 1];
+          for (let x = 0; x < W; x += 2) {
+            ctx.fillRect(x, (b + 1) * bandH - 1, 1, 1);
+            ctx.fillRect(x + 1, (b + 1) * bandH - 2, 1, 1);
+          }
+        }
+      }
+
+      // 2. Celestial body & drifting pixel clouds / twilight stars
+      if (biome.id === "twilight") {
+        // Twinkling pixel stars & crescent moon
+        for (let i = 0; i < 18; i++) {
+          const sx = (i * 29 + 7) % (W - 6);
+          const sy = (i * 13 + 3) % 30;
+          const tw = Math.sin(t * 3 + i * 1.7);
+          ctx.fillStyle = tw > 0.2 ? "#fff8d6" : "#8fb3d9";
+          ctx.fillRect(sx, sy, 1, 1);
+        }
+        ctx.fillStyle = "#fff4c2";
+        ctx.fillRect(130, 8, 7, 7);
+        ctx.fillStyle = bands[0];
+        ctx.fillRect(133, 7, 5, 5);
+      } else {
+        // Warm sun / crisp winter sun glow
+        const sunX = biome.id === "autumn" ? 124 : 132;
+        const sunY = biome.id === "autumn" ? 20 : 12;
+        ctx.fillStyle = biome.id === "winter" ? "rgba(255,255,255,0.28)" : "rgba(255,244,186,0.32)";
+        ctx.fillRect(sunX - 4, sunY - 4, 15, 15);
+        ctx.fillStyle = biome.id === "winter" ? "#f4fbff" : "#fff2b2";
+        ctx.fillRect(sunX, sunY, 7, 7);
+
+        // Drifting pixel cumulus clouds
+        for (let c = 0; c < 3; c++) {
+          const cx = Math.floor(((c * 58 + t * (4 + c)) % (W + 36)) - 22);
+          const cy = 9 + c * 7;
+          ctx.fillStyle = biome.id === "autumn" ? "rgba(255, 224, 184, 0.78)" : "rgba(255, 255, 255, 0.82)";
+          ctx.fillRect(cx + 3, cy, 12, 3);
+          ctx.fillRect(cx, cy + 2, 18, 3);
+          ctx.fillStyle = "rgba(180, 200, 220, 0.45)";
+          ctx.fillRect(cx + 1, cy + 5, 16, 1);
+        }
+      }
+
+      // 3. Layered mountain silhouette ridge (plus real pixel-art mountains when atlas is loaded)
+      ctx.fillStyle = biome.id === "winter" ? "#89a5b8" : biome.id === "twilight" ? "#1c334a" : biome.northGrass[2];
+      for (let x = 0; x < W; x++) {
+        const ridge = Math.round(
+          38 - Math.abs(Math.sin(x * 0.032) * 14 + Math.cos(x * 0.068) * 6)
+        );
+        ctx.fillRect(x, ridge, 1, H - ridge);
+      }
+
+      // 4. Rolling pixel meadow + shimmering water reflection band + cobblestone path
+      ctx.fillStyle = biome.grass[1];
+      ctx.fillRect(0, 44, W, 36);
+      ctx.fillStyle = biome.grass[0];
+      for (let y = 46; y < H; y += 2) {
+        for (let x = (y & 2); x < W; x += 4) {
+          ctx.fillRect(x, y, 2, 1);
+        }
+      }
+
+      // Pond / river band in midground
+      ctx.fillStyle = biome.pondRim;
+      ctx.fillRect(0, 52, W, 11);
+      ctx.fillStyle = biome.pondShallow;
+      ctx.fillRect(0, 53, W, 9);
+      ctx.fillStyle = biome.pondDeep;
+      ctx.fillRect(0, 55, W, 5);
+      // Animated pixel water glints
+      ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
+      for (let w = 0; w < 8; w++) {
+        const wx = Math.floor(((w * 23 + t * 8) % (W - 6)) + 2);
+        const wy = 55 + (w % 3) * 2;
+        ctx.fillRect(wx, wy, 4, 1);
+      }
+
+      // Foreground cobblestone path
+      ctx.fillStyle = biome.roadShoulder;
+      ctx.fillRect(0, 67, W, 9);
+      ctx.fillStyle = biome.roadBase;
+      ctx.fillRect(0, 68, W, 7);
+      ctx.fillStyle = biome.paverA;
+      for (let px = 4; px < W; px += 9) {
+        ctx.fillRect(px, 70 + (px % 2), 4, 2);
+      }
+
+      // 5. Real Pixel-Art Sprites from Atlas (buildings, pines, mountains, walking rogue!)
+      const drawTiny = (img: HTMLCanvasElement, cx: number, footY: number, dh: number) => {
+        const dw = Math.round((img.width / img.height) * dh);
+        ctx.drawImage(img, Math.round(cx - dw / 2), Math.round(footY - dh), dw, dh);
+      };
+
+      if (atlas) {
+        // Distant mountains
+        drawTiny(atlas.props.mountain, 28, 49, 28);
+        drawTiny(atlas.props.mountain, 132, 48, 30);
+
+        // Hero village building on the scenic shore
+        const bKey: BuildingSpriteKey =
+          biome.id === "winter"
+            ? "tavern"
+            : biome.id === "autumn"
+            ? "windmill"
+            : biome.id === "twilight"
+            ? "library"
+            : "inn";
+        drawTiny(atlas.buildings[bKey], 82, 54, 34);
+
+        // Warm rising chimney smoke puffs
+        for (let s = 0; s < 3; s++) {
+          const sp = (t * 0.45 + s * 0.33) % 1;
+          ctx.fillStyle = `rgba(245, 242, 232, ${((1 - sp) * 0.72).toFixed(2)})`;
+          ctx.fillRect(Math.round(88 + Math.sin(sp * 5 + s) * 2), Math.round(23 - sp * 14), 3, 2);
+        }
+
+        // Framing trees
+        const tLeft: PropSpriteKey = biome.id === "winter" ? "cedarTree" : "mapleTree";
+        const tRight: PropSpriteKey = biome.id === "winter" ? "pineTree" : "cedarTree";
+        drawTiny(atlas.props[tLeft], 16, 66, 26);
+        drawTiny(atlas.props.pineTree, 36, 54, 20);
+        drawTiny(atlas.props[tRight], 144, 67, 27);
+        drawTiny(atlas.props.pineTree, 122, 54, 20);
+
+        // Walking Rogue trotting along the foreground trail!
+        const rogueX = Math.floor(((t * 22) % (W + 24)) - 12);
+        const bob = Math.abs(Math.sin(t * 9)) * 1.6;
+        drawTiny(atlas.props.rogueSide, rogueX, Math.round(74 - bob), 14);
+      } else {
+        // Crisp fallback pixel pines while atlas is still fetching on initial boot
+        for (const [tx, ty] of [[18, 64], [34, 52], [126, 53], [144, 65]]) {
+          ctx.fillStyle = "#4f3727";
+          ctx.fillRect(tx - 1, ty - 4, 2, 4);
+          ctx.fillStyle = biome.id === "autumn" ? "#c96228" : "#2f6148";
+          ctx.fillRect(tx - 5, ty - 8, 10, 4);
+          ctx.fillRect(tx - 4, ty - 12, 8, 4);
+          ctx.fillRect(tx - 2, ty - 16, 4, 4);
+          ctx.fillRect(tx - 1, ty - 18, 2, 2);
+        }
+      }
+
+      // 6. Animated Biome Weather Motes (snowflakes / autumn leaves / fireflies / golden pollen)
+      for (let m = 0; m < 16; m++) {
+        const mx = Math.floor(((m * 19 + t * (biome.id === "winter" ? 10 : 7) + Math.sin(t * 2 + m) * 5) % W + W) % W);
+        const my = Math.floor(((m * 11 + t * (biome.id === "twilight" ? -4 : 11)) % H + H) % H);
+        ctx.fillStyle =
+          biome.id === "winter"
+            ? "#ffffff"
+            : biome.id === "autumn"
+            ? m % 2 === 0
+              ? "#e87a35"
+              : "#f2c14e"
+            : biome.id === "twilight"
+            ? "#8ef7d8"
+            : "#fff5b8";
+        ctx.fillRect(mx, my, 1, 1);
+      }
+
+      raf = requestAnimationFrame(drawFrame);
+    };
+
+    raf = requestAnimationFrame(drawFrame);
+    return () => cancelAnimationFrame(raf);
+  }, [biome, atlas]);
+
+  return (
+    <canvas
+      ref={previewRef}
+      width={160}
+      height={80}
+      style={{ imageRendering: "pixelated" }}
+      className="w-full h-full block"
+    />
+  );
+};
+
 export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
   vaultId,
   vaultName,
@@ -1088,21 +1578,95 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
   const landmarks = useMemo(() => getInteractiveLandmarks(biome.id), [biome.id]);
   const plots = useMemo(() => buildOrganicPlots(vaultId, biome.id), [vaultId, biome.id]);
   const buildingSlots = useMemo(() => getVaultBuildingSlots(vaultId), [vaultId]);
-  const terrainBundle = useMemo(
-    () => buildPixelTerrainBundle(vaultId, biome, plots),
-    [vaultId, biome, plots]
-  );
-  const terrainCanvas = terrainBundle.canvas;
+
+  const activeRealmKey = `${vaultId}:${biome.id}`;
+  const [readyTerrain, setReadyTerrain] = useState<{ key: string; bundle: TerrainBundle } | null>(() => {
+    const cached = terrainBundleCache.get(activeRealmKey);
+    return cached && isBiomeSpritesWarmed(biome.id) ? { key: activeRealmKey, bundle: cached } : null;
+  });
+  const [loadingInfo, setLoadingInfo] = useState<{
+    biome: RealmBiome;
+    progress: number;
+    stage: string;
+  } | null>(null);
+
+  // Non-blocking async terrain & biome sprite preparation (0ms instant switch when cached!)
+  useEffect(() => {
+    const signal = { cancelled: false };
+
+    if (!atlas) {
+      setLoadingInfo({ biome, progress: 14, stage: "Loading woodland sprites..." });
+      return () => {
+        signal.cancelled = true;
+      };
+    }
+
+    const cachedBundle = terrainBundleCache.get(activeRealmKey);
+    if (cachedBundle && isBiomeSpritesWarmed(biome.id)) {
+      setReadyTerrain({ key: activeRealmKey, bundle: cachedBundle });
+      setLoadingInfo(null);
+      return () => {
+        signal.cancelled = true;
+      };
+    }
+
+    // Uncached map: paint loading preview immediately, then prepare terrain + themed sprites without freezing
+    setLoadingInfo({ biome, progress: 18, stage: "Charting terrain & trails..." });
+
+    const run = async () => {
+      // Yield 2 animation frames so the loading overlay & spinner paint immediately before heavy work
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+      if (signal.cancelled) return;
+
+      const bundle = buildPixelTerrainBundle(vaultId, biome, plots);
+      if (signal.cancelled) return;
+
+      if (!isBiomeSpritesWarmed(biome.id)) {
+        setLoadingInfo({
+          biome,
+          progress: 40,
+          stage: biome.id === "winter" ? "Snow-capping roofs & pines..." : "Styling realm foliage...",
+        });
+        await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        await prewarmBiomeSpritesAsync(
+          atlas,
+          biome.id,
+          (ratio, stage) => {
+            if (!signal.cancelled) {
+              setLoadingInfo({
+                biome,
+                progress: 40 + Math.round(ratio * 58),
+                stage,
+              });
+            }
+          },
+          signal
+        );
+      }
+
+      if (signal.cancelled) return;
+      setReadyTerrain({ key: activeRealmKey, bundle });
+      setLoadingInfo(null);
+    };
+
+    run();
+    return () => {
+      signal.cancelled = true;
+    };
+  }, [atlas, activeRealmKey, vaultId, biome, plots]);
+
+  const terrainBundle = readyTerrain?.key === activeRealmKey ? readyTerrain.bundle : null;
+  const terrainCanvas = terrainBundle?.canvas ?? null;
 
   useEffect(() => {
-    if (!entered) return;
+    if (!entered || loadingInfo) return;
     setRealmBanner({
       title: vaultName ? `${vaultName} · ${biome.title}` : biome.title,
       subtitle: biome.subtitle,
     });
     const timer = setTimeout(() => setRealmBanner(null), 2600);
     return () => clearTimeout(timer);
-  }, [vaultId, vaultName, biome, entered]);
+  }, [vaultId, vaultName, biome, entered, loadingInfo]);
 
   const camRef = useRef({ zoom: 1, targetZoom: 1, panX: 0, panY: 0, targetPanX: 0, targetPanY: 0 });
   const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, origX: 0, origY: 0 });
@@ -1258,22 +1822,78 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
       { key: "mountain", x: 2880, y: 225, h: 385 },
       { key: "mountain", x: 3440, y: 215, h: 435 },
       { key: "mountain", x: 4080, y: 250, h: 390 },
-      // Towering Mixed Woodland Perimeter (Willows, Maples, Giant Cedars, Oaks, Pines!)
-      { key: "cedarTree", x: 260, y: 420, h: 325 },
-      { key: "mapleTree", x: 760, y: 390, h: 275 },
-      { key: "cedarTree", x: 3820, y: 410, h: 325 },
-      { key: "mapleTree", x: 4280, y: 450, h: 275 },
-      { key: "cedarTree", x: 210, y: 1020, h: 315 },
-      { key: "willowTree", x: 260, y: 1840, h: 280 },
-      { key: "oakTree", x: 280, y: 2420, h: 255 },
-      { key: "cedarTree", x: 680, y: 2680, h: 310 },
-      { key: "mapleTree", x: 310, y: 2940, h: 270 },
-      { key: "willowTree", x: 4320, y: 1740, h: 280 },
-      { key: "cedarTree", x: 4280, y: 2220, h: 315 },
-      { key: "pineTree", x: 4330, y: 2780, h: 275 },
-      { key: "mapleTree", x: 3860, y: 2960, h: 270 },
-      { key: "oakTree", x: 1480, y: 2860, h: 255 },
-      { key: "cedarTree", x: 3120, y: 2860, h: 310 },
+      // Biome-accurate perimeter forest framing every Realm
+      ...(biome.id === "winter"
+        ? ([
+            { key: "cedarTree", x: 260, y: 420, h: 325 },
+            { key: "pineTree", x: 760, y: 390, h: 275 },
+            { key: "cedarTree", x: 3820, y: 410, h: 325 },
+            { key: "pineTree", x: 4280, y: 450, h: 275 },
+            { key: "cedarTree", x: 210, y: 1020, h: 315 },
+            { key: "pineTree", x: 260, y: 1840, h: 280 },
+            { key: "cedarTree", x: 280, y: 2420, h: 295 },
+            { key: "cedarTree", x: 680, y: 2680, h: 310 },
+            { key: "pineTree", x: 310, y: 2940, h: 270 },
+            { key: "pineTree", x: 4320, y: 1740, h: 280 },
+            { key: "cedarTree", x: 4280, y: 2220, h: 315 },
+            { key: "pineTree", x: 4330, y: 2780, h: 275 },
+            { key: "cedarTree", x: 3860, y: 2960, h: 300 },
+            { key: "pineTree", x: 1480, y: 2860, h: 265 },
+            { key: "cedarTree", x: 3120, y: 2860, h: 310 },
+          ] as { key: PropSpriteKey; x: number; y: number; h: number }[])
+        : biome.id === "autumn"
+        ? ([
+            { key: "cedarTree", x: 260, y: 420, h: 320 },
+            { key: "mapleTree", x: 760, y: 390, h: 275 },
+            { key: "cedarTree", x: 3820, y: 410, h: 320 },
+            { key: "mapleTree", x: 4280, y: 450, h: 275 },
+            { key: "mapleTree", x: 210, y: 1020, h: 280 },
+            { key: "pineTree", x: 260, y: 1840, h: 265 },
+            { key: "mapleTree", x: 280, y: 2420, h: 270 },
+            { key: "cedarTree", x: 680, y: 2680, h: 310 },
+            { key: "mapleTree", x: 310, y: 2940, h: 270 },
+            { key: "mapleTree", x: 4320, y: 1740, h: 265 },
+            { key: "cedarTree", x: 4280, y: 2220, h: 315 },
+            { key: "pineTree", x: 4330, y: 2780, h: 275 },
+            { key: "mapleTree", x: 3860, y: 2960, h: 270 },
+            { key: "pineTree", x: 1480, y: 2860, h: 260 },
+            { key: "mapleTree", x: 3120, y: 2860, h: 275 },
+          ] as { key: PropSpriteKey; x: number; y: number; h: number }[])
+        : biome.id === "twilight"
+        ? ([
+            { key: "cedarTree", x: 260, y: 420, h: 325 },
+            { key: "mapleTree", x: 760, y: 390, h: 275 },
+            { key: "cedarTree", x: 3820, y: 410, h: 325 },
+            { key: "mapleTree", x: 4280, y: 450, h: 275 },
+            { key: "cedarTree", x: 210, y: 1020, h: 315 },
+            { key: "pineTree", x: 260, y: 1840, h: 275 },
+            { key: "mapleTree", x: 280, y: 2420, h: 265 },
+            { key: "cedarTree", x: 680, y: 2680, h: 310 },
+            { key: "pineTree", x: 310, y: 2940, h: 270 },
+            { key: "mapleTree", x: 4320, y: 1740, h: 275 },
+            { key: "cedarTree", x: 4280, y: 2220, h: 315 },
+            { key: "pineTree", x: 4330, y: 2780, h: 275 },
+            { key: "mapleTree", x: 3860, y: 2960, h: 270 },
+            { key: "pineTree", x: 1480, y: 2860, h: 260 },
+            { key: "cedarTree", x: 3120, y: 2860, h: 310 },
+          ] as { key: PropSpriteKey; x: number; y: number; h: number }[])
+        : ([
+            { key: "cedarTree", x: 260, y: 420, h: 325 },
+            { key: "mapleTree", x: 760, y: 390, h: 265 },
+            { key: "cedarTree", x: 3820, y: 410, h: 325 },
+            { key: "mapleTree", x: 4280, y: 450, h: 265 },
+            { key: "cedarTree", x: 210, y: 1020, h: 315 },
+            { key: "pineTree", x: 260, y: 1840, h: 275 },
+            { key: "mapleTree", x: 280, y: 2420, h: 265 },
+            { key: "cedarTree", x: 680, y: 2680, h: 310 },
+            { key: "pineTree", x: 310, y: 2940, h: 270 },
+            { key: "mapleTree", x: 4320, y: 1740, h: 275 },
+            { key: "cedarTree", x: 4280, y: 2220, h: 315 },
+            { key: "pineTree", x: 4330, y: 2780, h: 275 },
+            { key: "mapleTree", x: 3860, y: 2960, h: 265 },
+            { key: "mapleTree", x: 1480, y: 2860, h: 260 },
+            { key: "cedarTree", x: 3120, y: 2860, h: 310 },
+          ] as { key: PropSpriteKey; x: number; y: number; h: number }[])),
     ];
 
     if (biome.id === "autumn") {
@@ -1283,7 +1903,6 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
         { key: "bench", x: PLAZA_CX - 185, y: PLAZA_CY + 925, h: 82 },
         { key: "signpost", x: PLAZA_CX + 130, y: PLAZA_CY + 145, h: 98 },
         { key: "wideBridge", x: PLAZA_CX + 1220, y: PLAZA_CY + 66, h: 162 },
-        { key: "bridge", x: PLAZA_CX, y: PLAZA_CY + 1045, h: 156 },
         { key: "reeds", x: PLAZA_CX + 1150, y: PLAZA_CY - 125, h: 92 },
         { key: "reeds", x: PLAZA_CX + 1290, y: PLAZA_CY + 150, h: 88 },
         { key: "scarecrow", x: PLAZA_CX - 1340, y: PLAZA_CY - 430, h: 144 },
@@ -1298,10 +1917,10 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
         { key: "firewood", x: PLAZA_CX + 195, y: PLAZA_CY - 970, h: 98 },
         { key: "lantern", x: PLAZA_CX - 102, y: PLAZA_CY - 920, h: 82 },
         { key: "lantern", x: PLAZA_CX + 102, y: PLAZA_CY - 920, h: 82 },
-        { key: "oakTree", x: 1520, y: 310, h: 245 },
-        { key: "oakTree", x: 3080, y: 320, h: 245 },
-        { key: "oakTree", x: 540, y: 740, h: 235 },
-        { key: "oakTree", x: 3920, y: 860, h: 245 },
+        { key: "mapleTree", x: 1520, y: 310, h: 250 },
+        { key: "mapleTree", x: 3080, y: 320, h: 250 },
+        { key: "cedarTree", x: 540, y: 740, h: 285 },
+        { key: "mapleTree", x: 3920, y: 860, h: 255 },
         { key: "berryBush", x: PLAZA_CX - 1140, y: PLAZA_CY - 600, h: 84 },
         { key: "berryBush", x: PLAZA_CX + 1680, y: PLAZA_CY + 60, h: 84 },
       ];
@@ -1313,7 +1932,6 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
         { key: "noticeBoard", x: PLAZA_CX - 185, y: PLAZA_CY + 935, h: 120 },
         { key: "bench", x: PLAZA_CX + 185, y: PLAZA_CY + 925, h: 82 },
         { key: "signpost", x: PLAZA_CX - 135, y: PLAZA_CY + 145, h: 98 },
-        { key: "bridge", x: PLAZA_CX, y: PLAZA_CY - 825, h: 158 },
         { key: "waystone", x: PLAZA_CX, y: PLAZA_CY - 1135, h: 162 },
         { key: "lantern", x: PLAZA_CX - 105, y: PLAZA_CY - 1085, h: 84 },
         { key: "lantern", x: PLAZA_CX + 105, y: PLAZA_CY - 1085, h: 84 },
@@ -1341,7 +1959,6 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
         { key: "bench", x: PLAZA_CX + 175, y: PLAZA_CY - 890, h: 82 },
         { key: "signpost", x: PLAZA_CX + 135, y: PLAZA_CY - 135, h: 98 },
         { key: "wideBridge", x: PLAZA_CX + 1250, y: PLAZA_CY + 66, h: 162 },
-        { key: "bridge", x: PLAZA_CX, y: PLAZA_CY + 1030, h: 156 },
         { key: "lilyPads", x: PLAZA_CX + 1240, y: PLAZA_CY + 240, h: 86 },
         { key: "reeds", x: PLAZA_CX + 1150, y: PLAZA_CY - 130, h: 94 },
         { key: "waystone", x: PLAZA_CX - 1320, y: PLAZA_CY - 375, h: 158 },
@@ -1350,9 +1967,9 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
         { key: "bench", x: PLAZA_CX - 1320, y: PLAZA_CY - 205, h: 80 },
         { key: "pumpkins", x: PLAZA_CX + 1495, y: PLAZA_CY - 425, h: 74 },
         { key: "barrels", x: PLAZA_CX + 1320, y: PLAZA_CY - 360, h: 72 },
-        { key: "oakTree", x: 1580, y: 280, h: 245 },
+        { key: "mapleTree", x: 1580, y: 280, h: 250 },
         { key: "pineTree", x: 2300, y: 250, h: 255 },
-        { key: "oakTree", x: 3020, y: 280, h: 245 },
+        { key: "mapleTree", x: 3020, y: 280, h: 250 },
       ];
     }
 
@@ -1394,9 +2011,9 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
       { key: "wagon", x: PLAZA_CX - 310, y: PLAZA_CY + 1120, h: 122 },
       { key: "bench", x: PLAZA_CX + 260, y: PLAZA_CY + 1150, h: 80 },
       { key: "pineTree", x: 1580, y: 290, h: 250 },
-      { key: "oakTree", x: 3040, y: 280, h: 240 },
+      { key: "mapleTree", x: 3040, y: 280, h: 245 },
       { key: "pineTree", x: 1820, y: 2880, h: 250 },
-      { key: "oakTree", x: 2780, y: 2880, h: 240 },
+      { key: "mapleTree", x: 2780, y: 2880, h: 245 },
     ];
   }, [biome.id]);
 
@@ -1450,49 +2067,80 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
       return true;
     };
 
-    // Scatter lush oak & pine trees, fern wildflower patches, mossy toadstool boulders & berry bushes!
-    for (let attempt = 0; attempt < 520 && extra.length < 96; attempt++) {
+    // Scatter crisp woodland trees, lush bushes, fern wildflower patches & mossy boulders!
+    for (let attempt = 0; attempt < 640 && extra.length < 122; attempt++) {
       const x = 160 + Math.round(rand() * (WORLD_W - 320));
       const y = 180 + Math.round(rand() * (WORLD_H - 340));
       const isOuter = Math.hypot(x - PLAZA_CX, y - PLAZA_CY) > 960;
       const roll = rand();
-      // Scatter lush varied trees (Willows, Maples, Towering Cedars, Oaks, Pines), ferns & boulders!
+      // Biome-accurate procedural woodland flora (crisp 16-bit pines, cedars & biome-tinted maples only)
       const key: PropSpriteKey =
-        roll < 0.18
-          ? biome.id === "winter"
-            ? "cedarTree"
-            : "oakTree"
-          : roll < 0.34
-          ? "cedarTree"
-          : roll < 0.48
-          ? biome.id === "winter"
+        biome.id === "winter"
+          ? roll < 0.35
             ? "pineTree"
-            : "willowTree"
-          : roll < 0.62
-          ? biome.id === "autumn" || biome.id === "spring"
+            : roll < 0.66
+            ? "cedarTree"
+            : roll < 0.8
+            ? "mossRock"
+            : roll < 0.9
+            ? "berryBush"
+            : roll < 0.96
+            ? "firewood"
+            : "barrels"
+          : biome.id === "autumn"
+          ? roll < 0.34
             ? "mapleTree"
-            : "pineTree"
-          : roll < 0.75
+            : roll < 0.52
+            ? "cedarTree"
+            : roll < 0.66
+            ? "pineTree"
+            : roll < 0.82
+            ? "berryBush"
+            : roll < 0.93
+            ? "mossRock"
+            : "barrels"
+          : biome.id === "twilight"
+          ? roll < 0.25
+            ? "mapleTree"
+            : roll < 0.46
+            ? "cedarTree"
+            : roll < 0.62
+            ? "pineTree"
+            : roll < 0.78
+            ? "fernPatch"
+            : roll < 0.89
+            ? "berryBush"
+            : roll < 0.96
+            ? "mossRock"
+            : "barrels"
+          : roll < 0.26
+          ? "mapleTree"
+          : roll < 0.44
+          ? "cedarTree"
+          : roll < 0.58
+          ? "pineTree"
+          : roll < 0.74
           ? "fernPatch"
-          : roll < 0.86
-          ? "mossRock"
-          : roll < 0.94
+          : roll < 0.88
           ? "berryBush"
+          : roll < 0.96
+          ? "mossRock"
           : "barrels";
-      const isSmall = key === "fernPatch" || key === "mossRock" || key === "berryBush" || key === "barrels";
+      const isSmall =
+        key === "fernPatch" ||
+        key === "mossRock" ||
+        key === "berryBush" ||
+        key === "barrels" ||
+        key === "firewood";
       const minD = isSmall ? 185 : isOuter ? 255 : 295;
       if (!isClear(x, y, minD)) continue;
       const h =
         key === "cedarTree"
           ? 275 + Math.round(rand() * 60)
-          : key === "willowTree"
-          ? 245 + Math.round(rand() * 48)
           : key === "mapleTree"
           ? 235 + Math.round(rand() * 46)
           : key === "pineTree"
           ? 235 + Math.round(rand() * 48)
-          : key === "oakTree"
-          ? 220 + Math.round(rand() * 44)
           : key === "fernPatch"
           ? 64 + Math.round(rand() * 18)
           : key === "mossRock"
@@ -1506,6 +2154,52 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
   }, [biome.id, vaultId, plots, landmarks, perimeterDecor]);
 
   const allDecor = useMemo(() => [...perimeterDecor, ...lushForestDecor], [perimeterDecor, lushForestDecor]);
+
+  // Scenic meadow tall-grass & wildflower pockets that sway gently in the coherent wind gusts
+  const tallGrassPockets = useMemo(() => {
+    let seed = biome.id.charCodeAt(0) * 7919 + vaultId * 1237 + 404;
+    const rand = () => {
+      seed = (seed * 48271) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    const pockets: {
+      x: number;
+      y: number;
+      blades: { dx: number; dy: number; h: number; flowerColor: string | null }[];
+    }[] = [];
+    const flowerPalette =
+      biome.id === "winter"
+        ? ["#f2f9fd", "#b8dff2", "#d14747"]
+        : biome.id === "autumn"
+        ? ["#f0b429", "#d96b38", "#b55282", "#fff3d6"]
+        : biome.id === "twilight"
+        ? ["#78f0d0", "#c4a8ff", "#7ec8ff"]
+        : ["#fff7df", "#ffd447", "#e64f45", "#a382eb", "#f593b2", "#7ec8ff"];
+
+    for (let attempt = 0; attempt < 260 && pockets.length < 24; attempt++) {
+      const x = 240 + Math.round(rand() * (WORLD_W - 480));
+      const y = 260 + Math.round(rand() * (WORLD_H - 480));
+      if (Math.abs(y - PLAZA_CY) < 150 || Math.abs(x - PLAZA_CX) < 150) continue;
+      if (Math.hypot(x - PLAZA_CX, y - PLAZA_CY) < 280) continue;
+      if (plots.some((pl) => Math.hypot(x - pl.cx, y - pl.cy) < 225)) continue;
+      if (pockets.some((pk) => Math.hypot(x - pk.x, y - pk.y) < 260)) continue;
+      if (biome.id === "winter" && y < PLAZA_CY - 730 && Math.abs(x - PLAZA_CX) < 980) continue;
+      if (biome.id === "spring" && Math.hypot(x - (PLAZA_CX - 1460), y - (PLAZA_CY - 235)) < 290) continue;
+
+      const count = 9 + Math.floor(rand() * 7);
+      const blades: { dx: number; dy: number; h: number; flowerColor: string | null }[] = [];
+      for (let b = 0; b < count; b++) {
+        blades.push({
+          dx: Math.round((rand() - 0.5) * 96),
+          dy: Math.round((rand() - 0.5) * 56),
+          h: 12 + Math.round(rand() * 10),
+          flowerColor: rand() > 0.66 ? flowerPalette[Math.floor(rand() * flowerPalette.length)] : null,
+        });
+      }
+      pockets.push({ x, y, blades });
+    }
+    return pockets;
+  }, [biome.id, vaultId, plots]);
 
   const getCameraMetrics = (cw: number, ch: number) => {
     const baseScale = Math.max(cw / WORLD_W, ch / WORLD_H, Math.min(cw / SAFE_W, ch / SAFE_H));
@@ -1556,7 +2250,7 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
   // Main 60fps Crisp Pixel-Art Living RPG Overworld Loop
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || !terrainBundle || !terrainCanvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
@@ -1891,28 +2585,177 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
           const rp = (t * 1.4) % 1;
           drawPixelRipple(pondCx + 95, pondCy + 10, 8 + rp * 34, 5 + rp * 20, (1 - rp) * 0.5);
         }
+
+        // Twinkling diamond sun-sparkles across pond & creek (strictly in-water!)
+        for (let s = 0; s < 14; s++) {
+          const pulse = Math.sin(t * 2.8 + s * 1.7);
+          if (pulse < 0.35) continue;
+          const sx = Math.round(pondCx - 165 + ((s * 73) % 320) + Math.sin(t * 0.9 + s) * 8);
+          const sy = Math.round(pondCy - 115 + ((s * 59) % 230));
+          if (!isWaterAt(sx, sy)) continue;
+          ctx.fillStyle = `rgba(255, 255, 255, ${((pulse - 0.35) * 1.35).toFixed(2)})`;
+          ctx.fillRect(sx - 4, sy, 10, 2);
+          ctx.fillRect(sx, sy - 4, 2, 10);
+        }
       } else if (biome.id === "winter") {
-        for (let i = 0; i < 8; i++) {
-          const g = Math.sin(t * 2.1 + i * 1.4);
-          if (g > 0)
-            ctx.fillRect(
-              Math.round(PLAZA_CX - 620 + i * 180),
-              Math.round(PLAZA_CY - 1200 + (i % 3) * 85),
-              26,
-              4
-            );
+        // Crystalline winter lake glints & drifting ice-water shimmer (strictly in-water!)
+        for (let i = 0; i < 16; i++) {
+          const g = Math.sin(t * 2.2 + i * 1.35);
+          if (g < 0.15) continue;
+          const lx = Math.round(PLAZA_CX - 760 + ((i * 113) % 1520) + Math.sin(t * 0.5 + i) * 12);
+          const ly = Math.round(PLAZA_CY - 1340 + ((i * 79) % 440));
+          if (!isWaterAt(lx, ly)) continue;
+          ctx.fillStyle = `rgba(244, 252, 255, ${(g * 0.72).toFixed(2)})`;
+          ctx.fillRect(lx, ly, 22, 4);
+          if (g > 0.6) {
+            ctx.fillRect(lx + 8, ly - 4, 4, 12);
+          }
         }
       } else if (biome.id === "autumn" || biome.id === "twilight") {
-        // Flowing river / lagoon current streaks
-        for (let i = 0; i < 12; i++) {
-          const u = (t * 0.16 + i / 12) % 1;
-          const rx = PLAZA_CX + 1250 - u * 420 + Math.sin(u * 5 + i) * 18;
-          const ry = PLAZA_CY - 420 + u * 1380;
-          ctx.fillStyle = i % 2 === 0 ? "rgba(255, 255, 255, 0.55)" : "rgba(180, 238, 244, 0.45)";
-          ctx.fillRect(Math.round(rx), Math.round(ry), 22, 4);
+        // Flowing river / lagoon current streaks + twinkling sparkles (strictly in-water!)
+        for (let i = 0; i < 18; i++) {
+          const u = (t * 0.14 + i / 18) % 1;
+          const rx = Math.round(PLAZA_CX + 1250 - u * 440 + Math.sin(u * 5 + i) * 18);
+          const ry = Math.round(PLAZA_CY - 420 + u * 1380);
+          if (!isWaterAt(rx, ry)) continue;
+          ctx.fillStyle =
+            i % 2 === 0
+              ? biome.id === "twilight"
+                ? "rgba(154, 248, 230, 0.58)"
+                : "rgba(255, 250, 232, 0.58)"
+              : "rgba(180, 238, 244, 0.48)";
+          ctx.fillRect(rx, ry, 22, 4);
+          if (Math.sin(t * 3.1 + i * 2.1) > 0.65) {
+            ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+            ctx.fillRect(rx + 8, ry - 4, 4, 12);
+          }
         }
       }
+
+      // 2C. Living Pixel-Art Swimming Fish Schools + Occasional Breaching Jumps (strictly in-water!)
+      const fishSchools: {
+        cx: number;
+        cy: number;
+        rx: number;
+        ry: number;
+        speed: number;
+        phase: number;
+        body: string;
+        stripe: string;
+      }[] =
+        biome.id === "spring"
+          ? [
+              { cx: PLAZA_CX - 1465, cy: PLAZA_CY - 235, rx: 105, ry: 68, speed: 0.42, phase: 0.2, body: "#e87838", stripe: "#fff3d6" },
+              { cx: PLAZA_CX - 1455, cy: PLAZA_CY - 225, rx: 88, ry: 54, speed: -0.36, phase: 1.9, body: "#f2b84b", stripe: "#d9562b" },
+              { cx: PLAZA_CX - 1470, cy: PLAZA_CY - 245, rx: 122, ry: 78, speed: 0.31, phase: 3.7, body: "#2f6b7d", stripe: "#76b8c4" },
+              { cx: PLAZA_CX - 1440, cy: PLAZA_CY - 215, rx: 66, ry: 44, speed: 0.48, phase: 4.9, body: "#e35a3c", stripe: "#ffffff" },
+              { cx: PLAZA_CX - 1785, cy: PLAZA_CY + 145, rx: 14, ry: 62, speed: 0.55, phase: 1.1, body: "#356f82", stripe: "#8ed0dc" },
+            ]
+          : biome.id === "winter"
+          ? [
+              { cx: PLAZA_CX - 430, cy: PLAZA_CY - 1120, rx: 165, ry: 95, speed: 0.34, phase: 0.4, body: "#366982", stripe: "#b8e4f5" },
+              { cx: PLAZA_CX + 440, cy: PLAZA_CY - 1110, rx: 160, ry: 92, speed: -0.32, phase: 2.1, body: "#457d96", stripe: "#d6f2fc" },
+              { cx: PLAZA_CX - 260, cy: PLAZA_CY - 1225, rx: 110, ry: 52, speed: 0.4, phase: 3.5, body: "#2c5870", stripe: "#9cd4eb" },
+              { cx: PLAZA_CX + 290, cy: PLAZA_CY - 1215, rx: 115, ry: 55, speed: -0.38, phase: 5.0, body: "#c46b45", stripe: "#f0d4b8" },
+              { cx: PLAZA_CX - 340, cy: PLAZA_CY - 965, rx: 120, ry: 48, speed: 0.44, phase: 1.4, body: "#3c728c", stripe: "#c4eaf7" },
+              { cx: PLAZA_CX + 340, cy: PLAZA_CY - 960, rx: 118, ry: 46, speed: -0.41, phase: 4.2, body: "#3c728c", stripe: "#c4eaf7" },
+            ]
+          : biome.id === "autumn"
+          ? [
+              { cx: PLAZA_CX + 1230, cy: PLAZA_CY - 220, rx: 32, ry: 115, speed: 0.38, phase: 0.5, body: "#c96e32", stripe: "#f7d488" },
+              { cx: PLAZA_CX + 1140, cy: PLAZA_CY + 440, rx: 38, ry: 105, speed: -0.35, phase: 2.4, body: "#3a6e7a", stripe: "#9ad0d6" },
+              { cx: PLAZA_CX + 380, cy: PLAZA_CY + 1010, rx: 130, ry: 26, speed: 0.42, phase: 3.9, body: "#d68238", stripe: "#fff0c2" },
+              { cx: PLAZA_CX - 320, cy: PLAZA_CY + 1090, rx: 120, ry: 24, speed: -0.39, phase: 1.6, body: "#3a6e7a", stripe: "#9ad0d6" },
+            ]
+          : [
+              { cx: PLAZA_CX + 1230, cy: PLAZA_CY - 120, rx: 34, ry: 115, speed: 0.36, phase: 0.8, body: "#30968c", stripe: "#9ef7e0" },
+              { cx: PLAZA_CX + 1130, cy: PLAZA_CY + 520, rx: 36, ry: 110, speed: -0.33, phase: 2.6, body: "#d9a23b", stripe: "#fff3b0" },
+              { cx: PLAZA_CX + 380, cy: PLAZA_CY + 1020, rx: 135, ry: 28, speed: 0.4, phase: 4.1, body: "#30968c", stripe: "#9ef7e0" },
+              { cx: PLAZA_CX - 420, cy: PLAZA_CY + 960, rx: 125, ry: 26, speed: -0.37, phase: 1.5, body: "#6d74c7", stripe: "#d4d8ff" },
+            ];
+
+      fishSchools.forEach((f, idx) => {
+        const ang = t * f.speed + f.phase;
+        const fx = f.cx + Math.cos(ang) * f.rx;
+        const fy = f.cy + Math.sin(ang) * f.ry;
+        if (!isWaterAt(fx, fy)) return;
+        const dx = -Math.sin(ang) * f.rx * f.speed;
+        const dy = Math.cos(ang) * f.ry * f.speed;
+        const heading = Math.atan2(dy, dx);
+        const wag = Math.sin(t * 9.5 + idx * 1.8) * 2.4;
+
+        // Occasional brief silver jump out of water with expanding splash ring
+        const jumpCycle = (t * 0.22 + idx * 0.37) % 1;
+        const isJumping = jumpCycle > 0.88;
+        const jumpProgress = isJumping ? (jumpCycle - 0.88) / 0.12 : 0;
+        const jumpArc = isJumping ? Math.sin(jumpProgress * Math.PI) * 18 : 0;
+
+        if (isJumping && jumpProgress > 0.65) {
+          const sp = (jumpProgress - 0.65) / 0.35;
+          drawPixelRipple(fx, fy, 5 + sp * 20, 3 + sp * 11, (1 - sp) * 0.7);
+        }
+
+        ctx.save();
+        ctx.translate(Math.round(fx), Math.round(fy - jumpArc));
+        ctx.rotate(heading);
+        // Subtle underwater shadow
+        ctx.fillStyle = "rgba(10, 36, 48, 0.32)";
+        ctx.fillRect(-9, 3 + jumpArc * 0.6, 17, 5);
+        // Translucent submerged look unless breaching the surface
+        ctx.globalAlpha = isJumping ? 0.96 : 0.72;
+        // Swishing pixel tail fin
+        ctx.fillStyle = f.body;
+        ctx.fillRect(-13, Math.round(-2 + wag), 5, 5);
+        // Crisp pixel fish body
+        ctx.fillRect(-8, -3, 14, 7);
+        ctx.fillRect(6, -2, 3, 5);
+        // Dorsal stripe / koi marking
+        ctx.fillStyle = f.stripe;
+        ctx.fillRect(-4, -2, 7, 3);
+        // Tiny dark pixel eye
+        ctx.fillStyle = "#162026";
+        ctx.fillRect(5, -1, 2, 2);
+        ctx.restore();
+      });
       ctx.restore();
+
+      // 2D. Swaying Tall Grass & Wildflower Meadow Pockets (animated by coherent wind gusts!)
+      const tallGrassBase = biome.bladeColor;
+      const tallGrassLit =
+        biome.id === "winter"
+          ? "#dcebf5"
+          : biome.id === "autumn"
+          ? "#d6a44b"
+          : biome.id === "twilight"
+          ? "#58b09c"
+          : "#9ed162";
+      const windMul = hudSettings.showWindAndWeather ? 1 : 0.2;
+      for (const pk of tallGrassPockets) {
+        if (isWaterAt(pk.x, pk.y)) continue;
+        const gust = (Math.sin(t * 1.45 - pk.x * 0.0024) * 0.65 + Math.sin(t * 0.52) * 0.35) * windMul;
+        for (const bl of pk.blades) {
+          const bx = pk.x + bl.dx;
+          const by = pk.y + bl.dy;
+          if (isWaterAt(bx, by)) continue;
+          const lean = Math.round(gust * 5.5);
+          // Root tuft shadow
+          ctx.fillStyle = "rgba(32, 48, 24, 0.25)";
+          ctx.fillRect(bx - 3, by, 7, 3);
+          // 3-segment curved swaying pixel grass blade
+          ctx.fillStyle = tallGrassBase;
+          ctx.fillRect(bx - 2, by - Math.round(bl.h * 0.45), 3, Math.round(bl.h * 0.48));
+          ctx.fillRect(bx + 2, by - Math.round(bl.h * 0.55), 3, Math.round(bl.h * 0.58));
+          ctx.fillStyle = tallGrassLit;
+          ctx.fillRect(bx - 2 + Math.round(lean * 0.6), by - Math.round(bl.h * 0.85), 3, Math.round(bl.h * 0.45));
+          ctx.fillRect(bx + 2 + lean, by - bl.h, 3, Math.round(bl.h * 0.5));
+          if (bl.flowerColor) {
+            ctx.fillStyle = bl.flowerColor;
+            ctx.fillRect(bx + 1 + lean, by - bl.h - 4, 5, 5);
+            ctx.fillStyle = "#fff8dc";
+            ctx.fillRect(bx + 3 + lean, by - bl.h - 2, 2, 2);
+          }
+        }
+      }
 
       // 3. Organic Runic Footprints under Buildings (NO rigid spreadsheet rectangles!)
       for (const pl of plots) {
@@ -2140,9 +2983,19 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
               ctx.beginPath();
               ctx.arc(PLAZA_CX, PLAZA_CY - 28, auraR, 0, Math.PI * 2);
               ctx.fill();
-              drawSpriteGrounded(atlas.props.waystone, PLAZA_CX, PLAZA_CY + 18, 128);
+              drawSpriteGrounded(
+                getBiomeThemedSprite(atlas.props.waystone, "waystone", biome.id, "prop"),
+                PLAZA_CX,
+                PLAZA_CY + 18,
+                128
+              );
             } else if (biome.id === "twilight") {
-              drawSpriteGrounded(atlas.buildings.shrine, PLAZA_CX, PLAZA_CY + 20, 134);
+              drawSpriteGrounded(
+                getBiomeThemedSprite(atlas.buildings.shrine, "shrine", biome.id, "building"),
+                PLAZA_CX,
+                PLAZA_CY + 20,
+                134
+              );
             } else {
               drawSpriteGrounded(atlas.props.well, PLAZA_CX, PLAZA_CY + 16, 112);
             }
@@ -2162,7 +3015,7 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
         for (const pl of plots) {
           const pos = pl.pos;
           const slot = buildingSlots[pos];
-          const sprite = atlas.buildings[slot];
+          const sprite = getBiomeThemedSprite(atlas.buildings[slot], slot, biome.id, "building");
           const isBreaching = breachingSector === pos;
           const baseH = getGrandBuildingH(slot);
           const shakeX = isBreaching ? Math.sin(t * 55) * 7 : 0;
@@ -2234,13 +3087,22 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
 
         // 4C. Countryside Props, Towering Trees (with coherent rolling wind gusts!) & Mountains
         allDecor.forEach((d, idx) => {
-          const sprite = atlas.props[d.key];
           const isTree =
             d.key === "oakTree" ||
             d.key === "pineTree" ||
             d.key === "willowTree" ||
             d.key === "mapleTree" ||
             d.key === "cedarTree";
+          const spriteKind = isTree
+            ? "tree"
+            : d.key === "mountain"
+            ? "mountain"
+            : d.key === "campfire" || d.key === "lantern"
+            ? null
+            : "prop";
+          const sprite = spriteKind
+            ? getBiomeThemedSprite(atlas.props[d.key], d.key, biome.id, spriteKind)
+            : atlas.props[d.key];
           // Coherent spatial wind gust wave sweeping West -> East across the kingdom!
           const gust = Math.sin(t * 1.15 - d.x * 0.0022) * 0.6 + Math.sin(t * 0.42) * 0.4;
           const windScale = hudSettings.showWindAndWeather ? 1 : 0.2;
@@ -2946,27 +3808,78 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
             : "cursor-grab active:cursor-grabbing"
         }`}
       />
-      {entered && realmBanner && (
-        <div className="fixed top-[84px] left-1/2 -translate-x-1/2 z-30 pointer-events-none px-5 py-2 rounded-xl bg-[#f5eedc]/95 border-2 border-[#2b231d] shadow-[0_4px_0_#2b231d] text-center animate-in fade-in slide-in-from-top-2 duration-200">
-          <div className="font-display text-sm font-bold text-[#2b231d] tracking-wide uppercase">
+      {loadingInfo && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#18130e]/65 backdrop-blur-[4px] pointer-events-auto animate-in fade-in duration-150">
+          <div className="indie-card w-[364px] max-w-[92vw] p-3.5 space-y-3 shadow-[0_8px_0_#2b231d,0_20px_40px_rgba(0,0,0,0.45)]">
+            {/* Live 16-Bit Pixel-Art Postcard Diorama */}
+            <div className="relative h-[160px] rounded-[7px] border-2 border-[#2b231d] overflow-hidden shadow-[inset_0_0_0_2px_rgba(255,250,235,0.22)]">
+              <RealmPreviewDiorama biome={loadingInfo.biome} atlas={atlas} />
+              {/* Subtle atmospheric bottom vignette for crisp badge readability */}
+              <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[#1c1611]/55 to-transparent pointer-events-none" />
+              <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
+                <span className="px-2 py-0.5 rounded bg-[#f5eedc]/95 border border-[#2b231d] font-body text-[10.5px] font-semibold text-[#2b231d] shadow-[1px_2px_0_#2b231d]">
+                  {loadingInfo.biome.subtitle}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-[#2b231d]/85 text-[#f5eedc] font-mono text-[10px] font-semibold">
+                  {loadingInfo.progress}%
+                </span>
+              </div>
+            </div>
+
+            {/* Spinner + Realm Title + Stage */}
+            <div className="flex items-center gap-2.5 px-0.5">
+              <div className="w-9 h-9 rounded-[7px] bg-[#efe4ca] border-2 border-[#2b231d]/50 flex items-center justify-center shrink-0 shadow-[inset_0_-2px_0_rgba(43,35,29,0.12)]">
+                <Loader2 className="w-4 h-4 text-[#2b231d] animate-spin" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="font-pixel text-[16px] font-medium text-[#2b231d] leading-tight truncate">
+                  {loadingInfo.biome.title}
+                </div>
+                <p className="font-body text-[12px] text-[#594b3e] truncate mt-0.5">{loadingInfo.stage}</p>
+              </div>
+            </div>
+
+            {/* Crisp Tactile Pixel Progress Track */}
+            <div className="h-3 w-full rounded-[6px] bg-[#e6d9bc] border-2 border-[#2b231d] overflow-hidden p-[1.5px] shadow-[inset_0_2px_0_rgba(43,35,29,0.12)]">
+              <div
+                className="h-full rounded-[3px] transition-all duration-150"
+                style={{
+                  width: `${Math.max(8, Math.min(100, loadingInfo.progress))}%`,
+                  backgroundColor:
+                    loadingInfo.biome.id === "winter"
+                      ? "#5ca9c7"
+                      : loadingInfo.biome.id === "autumn"
+                      ? "#d98e32"
+                      : loadingInfo.biome.id === "twilight"
+                      ? "#469c8a"
+                      : "#59b57d",
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+      {entered && realmBanner && !loadingInfo && (
+        <div className="indie-card fixed top-[84px] left-1/2 -translate-x-1/2 z-30 pointer-events-none px-5 py-2 text-center animate-in fade-in slide-in-from-top-2 duration-200">
+          <div className="font-pixel text-[14px] font-medium text-[#2b231d] tracking-wide">
             {realmBanner.title}
           </div>
-          <div className="text-[11px] font-semibold text-[#3b7a5e]">{realmBanner.subtitle}</div>
+          <div className="font-body text-[11px] font-semibold text-[#3b7a5e]">{realmBanner.subtitle}</div>
         </div>
       )}
       {entered && hudSettings.showControlsHint && !hudSettings.minimalMode && (
-        <div className="fixed bottom-4 left-4 z-10 pointer-events-none hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#f5eedc]/95 border-2 border-[#2b231d] shadow-[2px_3px_0_#2b231d] text-[11px] font-bold text-[#2b231d] tracking-wide">
+        <div className="indie-card fixed bottom-4 left-4 z-10 pointer-events-none hidden md:flex items-center gap-2 h-9 px-3 text-[11.5px] font-medium text-[#2b231d]">
           <span className="px-1.5 py-0.5 rounded bg-[#e8dcc0] border border-[#2b231d]/40 font-mono text-[10px]">
             WASD
           </span>
-          <span>Walk</span>
+          <span className="font-body font-semibold">Walk</span>
           <span className="opacity-35">·</span>
           <span className="px-1.5 py-0.5 rounded bg-[#e8dcc0] border border-[#2b231d]/40 font-mono text-[10px]">
-            SHIFT
+            Shift
           </span>
-          <span>Run</span>
+          <span className="font-body font-semibold">Run</span>
           <span className="opacity-35">·</span>
-          <span>
+          <span className="font-body font-semibold">
             {nearbyLandmark === "travelWest" || nearbyLandmark === "travelEast"
               ? "Space to Travel"
               : nearbyLandmark
@@ -2978,11 +3891,13 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
         </div>
       )}
       {entered && hudSettings.showMinimap && !hudSettings.minimalMode && (
-        <div className="fixed bottom-4 right-4 z-10 hidden md:flex flex-col items-end gap-1">
-          <div className="p-1.5 rounded-xl bg-[#f5eedc]/95 border-2 border-[#2b231d] shadow-[2px_3px_0_#2b231d]">
-            <div className="flex items-center justify-between px-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#2b231d]">
+        <div className="fixed bottom-4 right-4 z-10 hidden md:flex flex-col items-end">
+          <div className="indie-card p-1.5">
+            <div className="flex items-center justify-between px-1 pb-1 text-[11px] font-pixel font-medium text-[#2b231d]">
               <span>{biome.title}</span>
-              <span className="px-1 rounded bg-[#e8dcc0] border border-[#2b231d]/30 text-[9px]">N</span>
+              <span className="px-1 rounded bg-[#e8dcc0] border border-[#2b231d]/30 font-mono text-[9.5px] leading-tight">
+                N
+              </span>
             </div>
             <canvas
               ref={minimapRef}
@@ -2993,7 +3908,7 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
               onDragStart={(e) => e.preventDefault()}
               title="Click to pan camera"
               style={{ imageRendering: "pixelated" }}
-              className="block rounded-lg border border-[#2b231d]/45 cursor-pointer"
+              className="block rounded-[6px] border border-[#2b231d]/45 cursor-pointer"
             />
           </div>
         </div>
