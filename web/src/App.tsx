@@ -892,71 +892,71 @@ export default function App() {
         hudSettings={hudSettings}
       />
 
-      {/* Compact Guild Quests & Multi-Land Realm Switcher (Top-Left below Rogue Card) */}
+      {/* Compact Guild Quests & Multi-Land Realm Switcher (Top-Left, flush 296px with Syphon card above) */}
       {entered && hudSettings.showQuestsBar && !hudSettings.minimalMode && (
-        <div className="fixed top-[134px] left-4 z-20 flex flex-col items-start gap-2">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                sfx.playClick();
-                setOpenLoreId("noticeBoard");
-              }}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#f5eedc] hover:bg-[#efe4ca] border-2 border-[#2b231d] shadow-[2px_3px_0_#2b231d] text-[11.5px] font-bold text-[#2b231d] transition-transform active:translate-y-0.5 cursor-pointer"
-            >
-              <ScrollText className="w-3.5 h-3.5 text-[#2b7a57]" />
-              <span>QUESTS</span>
-              <span className="px-1.5 py-0.5 rounded-md bg-[#d8eedf] border border-[#2b231d]/40 text-[10px] font-mono text-[#1b573d]">
-                {guildQuests.filter((q) => q.completed).length}/{guildQuests.length}
-              </span>
-            </button>
+        <div className="fixed top-[134px] left-4 z-20 w-[296px] flex items-center gap-2">
+          <button
+            onClick={() => {
+              sfx.playClick();
+              setOpenLoreId("noticeBoard");
+            }}
+            className="indie-card h-9 px-2.5 shrink-0 flex items-center gap-1.5 hover:bg-[#efe4ca] text-[#2b231d] transition-transform active:translate-y-0.5 cursor-pointer"
+          >
+            <ScrollText className="w-3.5 h-3.5 text-[#2b7a57] shrink-0" />
+            <span className="font-pixel text-[12px] font-medium">Quests</span>
+            <span className="px-1.5 py-0.5 rounded bg-[#d8eedf] border border-[#2b231d]/40 text-[10px] font-mono font-semibold text-[#1b573d] leading-none">
+              {guildQuests.filter((q) => q.completed).length}/{guildQuests.length}
+            </span>
+          </button>
 
-            {vaults.filter((v) => v.active).length > 1 && (
-              <div className="flex items-center rounded-xl bg-[#f5eedc] border-2 border-[#2b231d] shadow-[2px_3px_0_#2b231d] overflow-hidden text-[11px] font-bold text-[#2b231d]">
-                <button
-                  onClick={() => handleTravelRealm("prev")}
-                  className="px-2 py-1.5 hover:bg-[#e8dcc0] border-r border-[#2b231d]/25 cursor-pointer"
-                  title="Travel to previous land"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <div className="flex items-center gap-1.5 px-2.5 py-1.5">
-                  <MapIcon className="w-3.5 h-3.5 text-[#b56a28]" />
-                  <span>{getBiomeForVault(selectedVault?.id ?? 1).title}</span>
-                </div>
-                <button
-                  onClick={() => handleTravelRealm("next")}
-                  className="px-2 py-1.5 hover:bg-[#e8dcc0] border-l border-[#2b231d]/25 cursor-pointer"
-                  title="Travel to next land"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
+          {vaults.filter((v) => v.active).length > 1 && (
+            <div className="indie-card flex-1 min-w-0 h-9 flex items-center overflow-hidden text-[#2b231d]">
+              <button
+                onClick={() => handleTravelRealm("prev")}
+                className="h-full px-2 hover:bg-[#e8dcc0] border-r border-[#2b231d]/20 flex items-center justify-center shrink-0 cursor-pointer"
+                title="Travel to previous land"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <div className="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2">
+                <MapIcon className="w-3.5 h-3.5 text-[#b56a28] shrink-0" />
+                <span className="font-pixel text-[12px] font-medium truncate">
+                  {getBiomeForVault(selectedVault?.id ?? 1).title}
+                </span>
               </div>
-            )}
-          </div>
+              <button
+                onClick={() => handleTravelRealm("next")}
+                className="h-full px-2 hover:bg-[#e8dcc0] border-l border-[#2b231d]/20 flex items-center justify-center shrink-0 cursor-pointer"
+                title="Travel to next land"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Declutter / View Settings Toggle (Top-Right below Mute button) */}
+      {/* Declutter / View Settings Toggle (Top-Right, flush 36x36 below Mute button) */}
       {entered && (
-        <div className="fixed top-[68px] right-4 z-30 flex flex-col items-end gap-2">
+        <div className="fixed top-[60px] right-4 z-30 flex flex-col items-end gap-2">
           <button
             onClick={() => {
               sfx.playClick();
               setSettingsOpen((o) => !o);
             }}
             title="HUD & World Settings"
-            className={`w-10 h-10 rounded-xl border-2 border-[#2b231d] shadow-[2px_3px_0_#2b231d] flex items-center justify-center transition-transform active:translate-y-0.5 cursor-pointer ${
+            className={`indie-card w-9 h-9 flex items-center justify-center transition-transform active:translate-y-0.5 cursor-pointer ${
               settingsOpen || hudSettings.minimalMode
-                ? "bg-[#d8eedf] text-[#1b573d]"
-                : "bg-[#f5eedc] hover:bg-[#efe4ca] text-[#2b231d]"
+                ? "!bg-[#d8eedf] text-[#1b573d]"
+                : "hover:bg-[#efe4ca] text-[#2b231d]"
             }`}
           >
             {settingsOpen ? <X className="w-4 h-4" /> : <SlidersHorizontal className="w-4 h-4" />}
           </button>
 
           {settingsOpen && (
-            <div className="w-56 rounded-2xl bg-[#f6efe0] border-2 border-[#2b231d] shadow-[0_6px_0_#2b231d] p-3 text-[#2b231d] space-y-2 animate-in fade-in zoom-in-95 duration-100">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#5e5144] px-1">
+            <div className="indie-card w-56 p-3 text-[#2b231d] space-y-2 animate-in fade-in zoom-in-95 duration-100">
+              <div className="font-pixel text-[13px] font-medium text-[#2b231d] px-1">
                 Display & Declutter
               </div>
               {(

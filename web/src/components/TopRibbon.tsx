@@ -69,8 +69,15 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
     ? `${walletAddress.slice(0, 5)}…${walletAddress.slice(-4)}`
     : null;
 
+  const formatTitle = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+
+  const vaultLabel = vault ? formatTitle(vault.codename) : "Woodland Glade";
+
   let objectiveText = vault
-    ? `Stake ${vault.entryFee} cSYP to scout ${vault.codename}.`
+    ? `Stake ${vault.entryFee} cSYP to scout ${vaultLabel}.`
     : "Pick a hidden shrine to raid.";
   if (mode === "architect") {
     objectiveText = "Click glade tiles to hide Shrine, Mimic & Traps.";
@@ -102,9 +109,9 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
       {mode === "crew" && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-20 hidden lg:flex items-center gap-1.5 indie-card px-2.5 py-1.5">
           {[
-            { num: 1, label: "START RAID" },
-            { num: 2, label: `SCOUT (${intelLeft}/2)` },
-            { num: 3, label: "PICK & OPEN" },
+            { num: 1, label: "Start Raid" },
+            { num: 2, label: `Scout (${intelLeft}/2)` },
+            { num: 3, label: "Pick & Open" },
           ].map((s, idx) => {
             const isCurrent = activeStep === s.num;
             const isDone = activeStep > s.num;
@@ -129,24 +136,24 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
         </div>
       )}
 
-      {/* TOP-LEFT: Cozy Character / Pouch Card (Image 3 "Mira" card style!) */}
-      <div className="fixed top-4 left-4 z-20 indie-card p-2.5 w-[278px] space-y-2">
+      {/* TOP-LEFT: Cozy Character / Pouch Card (width-matched to Quests + Realm bar below) */}
+      <div className="fixed top-4 left-4 z-20 indie-card p-2.5 w-[296px] space-y-2">
         <div className="flex items-center gap-2.5">
           <RoguePortrait />
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between gap-1">
-              <span className="font-pixel text-xs font-bold text-[#2b231d] truncate">SYPHON</span>
+              <span className="font-pixel text-[15px] font-medium text-[#2b231d] truncate">Syphon</span>
               <button
                 onClick={onConnectWallet}
-                className="px-1.5 py-0.5 rounded border border-[#2b231d]/40 bg-[#e8dcc0] hover:bg-[#fffaf0] font-mono text-[9px] font-bold text-[#3d3126] flex items-center gap-1 cursor-pointer"
+                className="px-2 py-0.5 rounded-md border border-[#2b231d]/40 bg-[#e8dcc0] hover:bg-[#fffaf0] font-mono text-[10px] font-medium text-[#3d3126] flex items-center gap-1 cursor-pointer"
               >
                 <Wallet className="w-2.5 h-2.5" />
-                {shortAddr ?? (networkMode === "simulation" ? "ROGUE" : "CONNECT")}
+                {shortAddr ?? (networkMode === "simulation" ? "Rogue" : "Connect")}
               </button>
             </div>
 
             {/* Confidential cSYP Pouch Bar */}
-            <div className="mt-1 flex items-center justify-between text-[11px] font-mono font-bold text-[#3d3126]">
+            <div className="mt-1 flex items-center justify-between text-[11px] font-mono font-semibold text-[#3d3126]">
               <span className="flex items-center gap-1">
                 <Coins className="w-3.5 h-3.5 text-[#c78a22]" />
                 {balanceHidden ? "••••" : `${(balance ?? 0).toLocaleString()} cSYP`}
@@ -163,7 +170,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                   onClick={onClaimFaucet}
                   disabled={busy}
                   title="Mint +1,000 testnet cSYP"
-                  className="px-1.5 py-0.5 rounded border border-[#2b231d] bg-[#ebb44c] hover:brightness-105 text-[9px] font-mono font-bold text-[#2b2012] flex items-center gap-0.5 disabled:opacity-45 cursor-pointer"
+                  className="px-1.5 py-0.5 rounded-md border border-[#2b231d] bg-[#ebb44c] hover:brightness-105 text-[9.5px] font-mono font-bold text-[#2b2012] flex items-center gap-0.5 disabled:opacity-45 cursor-pointer"
                 >
                   <Droplets className="w-2.5 h-2.5" />
                   +1K
@@ -175,8 +182,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
 
         {/* Intel Diamonds + Network Switch Row */}
         <div className="pt-1.5 border-t border-[#2b231d]/15 flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-[#4a6b52]">
-            <span>INTEL</span>
+          <div className="flex items-center gap-1.5 text-[10.5px] font-mono font-medium text-[#4a6b52]">
+            <span>Intel</span>
             {[0, 1].map((i) => (
               <span
                 key={i}
@@ -190,43 +197,43 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
           <div className="flex rounded-md overflow-hidden border border-[#2b231d]">
             <button
               onClick={() => onToggleNetworkMode("simulation")}
-              className={`px-2 py-0.5 font-mono text-[9px] font-bold cursor-pointer ${
+              className={`px-2 py-0.5 font-mono text-[9.5px] font-medium cursor-pointer ${
                 networkMode === "simulation" ? "bg-[#2b231d] text-[#f5eedc]" : "bg-[#f5eedc] text-[#5c4e40]"
               }`}
             >
-              SIM
+              Sim
             </button>
             <button
               onClick={() => onToggleNetworkMode("sepolia")}
-              className={`px-2 py-0.5 font-mono text-[9px] font-bold flex items-center gap-1 cursor-pointer ${
+              className={`px-2 py-0.5 font-mono text-[9.5px] font-medium flex items-center gap-1 cursor-pointer ${
                 networkMode === "sepolia" ? "bg-[#4a9c6d] text-[#fffdf5]" : "bg-[#f5eedc] text-[#5c4e40]"
               }`}
             >
               <Radio className="w-2.5 h-2.5" />
-              SEPOLIA
+              Sepolia
             </button>
           </div>
         </div>
       </div>
 
-      {/* TOP-RIGHT: Cozy Mission / Objective Card (Image 3 "Victory Conditions" style!) */}
+      {/* TOP-RIGHT: Unified Objective Card + 36x36 Mute Button */}
       <div className="fixed top-4 right-4 z-20 flex items-start gap-2">
-        <div className="indie-card px-3.5 py-2.5 max-w-[260px]">
+        <div className="indie-card px-3.5 py-2.5 w-[248px] min-h-[80px] flex flex-col justify-center">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-pixel text-[11px] font-bold text-[#2b231d]">
-              {vault?.codename ?? "WOODLAND GLADE"}
+            <span className="font-pixel text-[14px] font-medium text-[#2b231d] truncate">
+              {vaultLabel}
             </span>
-            <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#e5d8ba] text-[#4a3e31]">
+            <span className="font-mono text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-[#e5d8ba] text-[#4a3e31] shrink-0">
               FHEVM
             </span>
           </div>
-          <p className="text-xs text-[#594b3e] mt-1 leading-snug">{objectiveText}</p>
+          <p className="font-body text-[12px] text-[#594b3e] mt-1 leading-snug">{objectiveText}</p>
         </div>
 
         <button
           onClick={onToggleMute}
           title={muted ? "Unmute Sound [M]" : "Mute Sound [M]"}
-          className="indie-btn p-2.5 cursor-pointer"
+          className="indie-card w-9 h-9 flex items-center justify-center hover:bg-[#efe4ca] transition-transform active:translate-y-0.5 cursor-pointer shrink-0"
         >
           {muted ? <VolumeX className="w-4 h-4 text-[#8c7a66]" /> : <Volume2 className="w-4 h-4 text-[#2b231d]" />}
         </button>

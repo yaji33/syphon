@@ -2,7 +2,7 @@
 
 @layer base {
   :root {
-    --font-pixel: "Silkscreen", monospace;
+    --font-pixel: "Pixelify Sans", monospace;
     --font-body: "Fredoka", system-ui, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, monospace;
 

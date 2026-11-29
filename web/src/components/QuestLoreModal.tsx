@@ -22,7 +22,7 @@ export const WORLD_LORE_ENTRIES: Record<string, WorldLoreEntry> = {
     id: "waystone",
     title: "The Cipher of Oakhaven",
     badge: "ANCIENT WAYSTONE · FHEVM LORE",
-    body: "Long ago, the Architects of Oakhaven wove a homomorphic ward over these sixteen cottages. Neither the buried relic, the false mimic, nor the hidden ward traps are ever revealed in plaintext — every coordinate and cSYP bounty rests sealed inside encrypted euint8 and euint64 ciphertexts onchain.",
+    body: "Long ago, the Architects of Oakhaven wove a homomorphic ward over these sixteen cottages. Neither the buried relic, the false mimic, nor the hidden ward traps are ever revealed in plaintext. Every coordinate and cSYP bounty rests sealed inside encrypted euint8 and euint64 ciphertexts onchain.",
     footer: "Only a Rogue's private FHE.allow dowsing spell or a final homomorphic breach can pierce the veil.",
   },
   noticeBoard: {
@@ -36,7 +36,7 @@ export const WORLD_LORE_ENTRIES: Record<string, WorldLoreEntry> = {
     id: "well",
     title: "The Wishing Well Plaza",
     badge: "VILLAGE CROSSROADS",
-    body: "The cobbled plaza marks the heart of the four quadrants — Q0 Northwest, Q1 Northeast, Q2 Southwest, and Q3 Southeast. Experienced scouts cast a Signal Ping from here first to narrow the encrypted relic down to four cottages.",
+    body: "The cobbled plaza marks the heart of the four quadrants: Q0 Northwest, Q1 Northeast, Q2 Southwest, and Q3 Southeast. Experienced scouts cast a Signal Ping from here first to narrow the encrypted relic down to four cottages.",
     footer: "Tip: Use [2] SCOUT to cast Signal Ping (quadrant) or Thermal Scan (row/col traps).",
   },
   scarecrow: {

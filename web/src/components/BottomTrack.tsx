@@ -69,7 +69,7 @@ export const BottomTrack: React.FC<BottomTrackProps> = ({
 
   return (
     <footer className="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 max-w-[96vw]">
-      {/* Chunky Cozy Action Dock (Image 3 "Move | Attack | Skill | Item | Wait" style!) */}
+      {/* Unified Cozy Action Dock */}
       <div className="indie-card p-1.5 flex items-center gap-1.5">
         {buttons.map((btn) => {
           const isOpen = activeTab === btn.id;
@@ -80,15 +80,15 @@ export const BottomTrack: React.FC<BottomTrackProps> = ({
                 sfx.playClick();
                 onSelectTab(isOpen ? null : btn.id);
               }}
-              className={`relative px-3 py-2 rounded-lg border-2 flex items-center gap-1.5 text-xs font-bold transition cursor-pointer ${
+              className={`relative h-9 px-3 rounded-[7px] border-2 flex items-center gap-1.5 transition cursor-pointer ${
                 isOpen
                   ? "bg-[#2b231d] text-[#f5eedc] border-[#2b231d]"
                   : "bg-[#fbf7eb] text-[#2b231d] border-[#2b231d]/30 hover:border-[#2b231d] hover:bg-white"
               }`}
             >
               {btn.icon}
-              <span className="font-pixel text-[11px]">{btn.label}</span>
-              <span className="hidden sm:inline font-mono text-[9px] opacity-60">[{btn.keyHint}]</span>
+              <span className="font-pixel text-[12px] font-medium">{btn.label}</span>
+              <span className="hidden sm:inline font-mono text-[9.5px] opacity-60">[{btn.keyHint}]</span>
               {btn.badge && (
                 <span className="px-1.5 py-0.5 rounded bg-[#5c9e6c] text-[#fffdf5] font-mono text-[9px] leading-none">
                   {btn.badge}
@@ -104,21 +104,21 @@ export const BottomTrack: React.FC<BottomTrackProps> = ({
             onResetCamera();
           }}
           title="Reset Camera [R]"
-          className="px-2.5 py-2 rounded-lg border-2 border-[#2b231d]/30 bg-[#fbf7eb] hover:border-[#2b231d] text-[#2b231d] transition cursor-pointer"
+          className="h-9 w-9 rounded-[7px] border-2 border-[#2b231d]/30 bg-[#fbf7eb] hover:border-[#2b231d] text-[#2b231d] flex items-center justify-center transition cursor-pointer"
         >
           <Compass className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Primary Action CTA */}
+      {/* Primary Action CTA (height-matched to dock) */}
       {mode === "crew" && (!session || session.resolved) && vault && (
         <button
           onClick={onStartHeist}
           disabled={busy}
-          className="indie-btn-amber px-5 py-3 font-pixel text-xs font-bold flex items-center gap-2 disabled:opacity-45 cursor-pointer whitespace-nowrap"
+          className="indie-btn-amber h-[52px] px-5 rounded-[10px] font-pixel text-[13px] font-medium flex items-center gap-2 disabled:opacity-45 cursor-pointer whitespace-nowrap"
         >
           <Play className="w-4 h-4 fill-current" />
-          {busy ? "SCOUTING..." : `RAID · ${vault.entryFee} cSYP`}
+          {busy ? "Scouting..." : `Raid · ${vault.entryFee} cSYP`}
         </button>
       )}
 
@@ -126,16 +126,16 @@ export const BottomTrack: React.FC<BottomTrackProps> = ({
         <button
           onClick={onExecuteBreach}
           disabled={selectedSector === null || busy}
-          className={`px-5 py-3 font-pixel text-xs font-bold flex items-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-45 ${
+          className={`h-[52px] px-5 rounded-[10px] font-pixel text-[13px] font-medium flex items-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-45 ${
             selectedSector !== null ? "indie-btn-primary" : "indie-btn"
           }`}
         >
           <Zap className="w-4 h-4" />
           {busy
-            ? "RESOLVING FHE..."
+            ? "Resolving FHE..."
             : selectedSector !== null
-            ? `OPEN ${BUILDING_NAMES[selectedSector].toUpperCase()} (${sectorLabel(selectedSector)}) · ${TOOL_META[selectedTool].short}`
-            : "PICK A GLADE TILE"}
+            ? `Open ${BUILDING_NAMES[selectedSector]} (${sectorLabel(selectedSector)}) · ${TOOL_META[selectedTool].short}`
+            : "Pick a Glade Tile"}
         </button>
       )}
     </footer>
