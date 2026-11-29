@@ -2932,6 +2932,8 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
+        onContextMenu={(e) => e.preventDefault()}
+        onDragStart={(e) => e.preventDefault()}
         onMouseLeave={() => {
           dragRef.current.active = false;
           setHoveredSector(null);
@@ -2987,6 +2989,8 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
               width={168}
               height={116}
               onClick={handleMinimapClick}
+              onContextMenu={(e) => e.preventDefault()}
+              onDragStart={(e) => e.preventDefault()}
               title="Click to pan camera"
               style={{ imageRendering: "pixelated" }}
               className="block rounded-lg border border-[#2b231d]/45 cursor-pointer"

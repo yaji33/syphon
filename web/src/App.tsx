@@ -128,6 +128,33 @@ export default function App() {
     if (session?.outcomeCode === 6) setCrackedAnyVault(true);
   }, [session?.outcomeCode]);
 
+  // Prevent right-click "Save image as...", drag-exporting, and Ctrl+S page/canvas saves
+  useEffect(() => {
+    const isEditable = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
+    };
+    const onContextMenu = (e: MouseEvent) => {
+      if (!isEditable(e.target)) e.preventDefault();
+    };
+    const onDragStart = (e: DragEvent) => {
+      if (!isEditable(e.target)) e.preventDefault();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("contextmenu", onContextMenu);
+    window.addEventListener("dragstart", onDragStart);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("contextmenu", onContextMenu);
+      window.removeEventListener("dragstart", onDragStart);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
   const guildQuests: GuildQuest[] = useMemo(
     () => [
       {

@@ -31,13 +31,20 @@ interface TopRibbonProps {
 /** Hand-illustrated cozy indie rogue portrait */
 function RoguePortrait() {
   return (
-    <img
-      src={assetUrl("rogue-portrait.jpg")}
-      alt="Woodland Rogue"
-      crossOrigin="anonymous"
-      draggable={false}
-      className="w-12 h-12 shrink-0 rounded-lg border-2 border-[#2b231d] object-cover bg-[#efe7d2]"
-    />
+    <div
+      onContextMenu={(e) => e.preventDefault()}
+      className="w-12 h-12 shrink-0 rounded-lg border-2 border-[#2b231d] overflow-hidden bg-[#efe7d2] select-none"
+    >
+      <img
+        src={assetUrl("rogue-portrait.jpg")}
+        alt="Woodland Rogue"
+        crossOrigin="anonymous"
+        draggable={false}
+        onContextMenu={(e) => e.preventDefault()}
+        onDragStart={(e) => e.preventDefault()}
+        className="w-full h-full object-cover pointer-events-none select-none"
+      />
+    </div>
   );
 }
 
