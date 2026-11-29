@@ -15,6 +15,9 @@ coverage/
 .DS_Store
 Thumbs.db
 
+# Local art assets (hosted on Cloudflare R2)
+web/public/art/
+
 # -------------------------------------------------
 # Agentic docs, skills, specs, roadmap & tasks
 # (Keep repository strictly focused on SYPHON game)
