@@ -1,10 +1,25 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ShieldCheck, AlertTriangle, RotateCcw } from "lucide-react";
-import { VaultScene3D } from "./components/VaultScene3D";
+import {
+  ShieldCheck,
+  AlertTriangle,
+  RotateCcw,
+  ScrollText,
+  ChevronLeft,
+  ChevronRight,
+  Map as MapIcon,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
+import {
+  VillageTilemapEngine,
+  WorldHudSettings,
+  getBiomeForVault,
+} from "./components/VillageTilemapEngine";
 import { TopRibbon } from "./components/TopRibbon";
 import { BottomTrack, DossierTab } from "./components/BottomTrack";
 import { DossierPanel } from "./components/DossierPanel";
 import { TitleOverlay } from "./components/TitleOverlay";
+import { GuildQuest, QuestLoreModal } from "./components/QuestLoreModal";
 import {
   ActiveSession,
   AppMode,
@@ -94,6 +109,83 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  // Interactive Woodland Lore & Guild Quests State
+  const [openLoreId, setOpenLoreId] = useState<string | null>(null);
+  const [focusLandmarkRequest, setFocusLandmarkRequest] = useState<{ id: string; nonce: number } | null>(null);
+  const [visitedWaystone, setVisitedWaystone] = useState(false);
+  const [crackedAnyVault, setCrackedAnyVault] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hudSettings, setHudSettings] = useState<WorldHudSettings>({
+    showMinimap: true,
+    showControlsHint: true,
+    showQuestsBar: true,
+    showWindAndWeather: true,
+    minimalMode: false,
+  });
+
+  useEffect(() => {
+    if (session?.outcomeCode === 6) setCrackedAnyVault(true);
+  }, [session?.outcomeCode]);
+
+  const guildQuests: GuildQuest[] = useMemo(
+    () => [
+      {
+        id: "visit-waystone",
+        title: "Read the Ancient Waystone",
+        subtitle: "Walk north of the village (WASD) or click the glowing emerald Waystone to uncover Oakhaven's FHEVM lore.",
+        loreHint: "North Sanctuary",
+        completed: visitedWaystone,
+      },
+      {
+        id: "dowsing-scout",
+        title: "Dowse the Encrypted Glade",
+        subtitle: "Start a raid and cast a Signal Ping or Thermal Scan (private FHE.allow decryption).",
+        loreHint: "Scout [2]",
+        completed: Boolean(session && session.clues.length > 0),
+      },
+      {
+        id: "crack-vault",
+        title: "Shadow Syphon",
+        subtitle: "Open the right cottage and syphon 50% of an encrypted cSYP relic stash.",
+        loreHint: "Pick & Open",
+        completed: crackedAnyVault,
+      },
+      {
+        id: "build-shrine",
+        title: "Master Architect",
+        subtitle: "Hide your own encrypted Shrine in BUILD [3] with a Relic, Mimic, and 2 Ward Traps.",
+        loreHint: "Build [3]",
+        completed: vaults.some((v) => !v.isSyndicate),
+      },
+    ],
+    [visitedWaystone, session, crackedAnyVault, vaults]
+  );
+
+  const handleInteractLandmark = useCallback((landmarkId: string) => {
+    sfx.playClick();
+    if (landmarkId === "waystone") setVisitedWaystone(true);
+    setOpenLoreId(landmarkId);
+  }, []);
+
+  const handleTravelRealm = useCallback(
+    (direction: "prev" | "next") => {
+      const activeVaults = vaults.filter((v) => v.active);
+      if (activeVaults.length <= 1) return;
+      const curIdx = Math.max(0, activeVaults.findIndex((v) => v.id === selectedVaultId));
+      const nextIdx =
+        direction === "next"
+          ? (curIdx + 1) % activeVaults.length
+          : (curIdx - 1 + activeVaults.length) % activeVaults.length;
+      const target = activeVaults[nextIdx];
+      sfx.playClick();
+      setSelectedVaultId(target.id);
+      setSession(null);
+      setSelectedSector(null);
+      setCameraResetNonce((n) => n + 1);
+    },
+    [vaults, selectedVaultId]
+  );
 
   const selectedVault = useMemo(
     () => vaults.find((v) => v.id === selectedVaultId) ?? vaults[0] ?? null,
@@ -749,10 +841,12 @@ export default function App() {
       : null;
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#141210] select-none">
-      {/* Full-Viewport 3D Isometric Night Reserve Compound */}
-      <VaultScene3D
+    <div className="relative w-screen h-screen overflow-hidden bg-[#5d8746] select-none">
+      {/* Full-Viewport Modular 2D Tilemap & Y-Sorted Sprite Engine */}
+      <VillageTilemapEngine
         entered={entered}
+        vaultId={selectedVault?.id ?? 1}
+        vaultName={selectedVault?.codename}
         cameraResetNonce={cameraResetNonce}
         breachingSector={breachingSector}
         mode={mode}
@@ -765,13 +859,121 @@ export default function App() {
         architectDraft={architectDraft}
         scanPulse={scanPulse}
         breachFlash={breachFlash}
+        onInteractLandmark={handleInteractLandmark}
+        focusLandmarkRequest={focusLandmarkRequest}
+        onTravelRealm={handleTravelRealm}
+        hudSettings={hudSettings}
+      />
+
+      {/* Compact Guild Quests & Multi-Land Realm Switcher (Top-Left below Rogue Card) */}
+      {entered && hudSettings.showQuestsBar && !hudSettings.minimalMode && (
+        <div className="fixed top-[134px] left-4 z-20 flex flex-col items-start gap-2">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                sfx.playClick();
+                setOpenLoreId("noticeBoard");
+              }}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#f5eedc] hover:bg-[#efe4ca] border-2 border-[#2b231d] shadow-[2px_3px_0_#2b231d] text-[11.5px] font-bold text-[#2b231d] transition-transform active:translate-y-0.5 cursor-pointer"
+            >
+              <ScrollText className="w-3.5 h-3.5 text-[#2b7a57]" />
+              <span>QUESTS</span>
+              <span className="px-1.5 py-0.5 rounded-md bg-[#d8eedf] border border-[#2b231d]/40 text-[10px] font-mono text-[#1b573d]">
+                {guildQuests.filter((q) => q.completed).length}/{guildQuests.length}
+              </span>
+            </button>
+
+            {vaults.filter((v) => v.active).length > 1 && (
+              <div className="flex items-center rounded-xl bg-[#f5eedc] border-2 border-[#2b231d] shadow-[2px_3px_0_#2b231d] overflow-hidden text-[11px] font-bold text-[#2b231d]">
+                <button
+                  onClick={() => handleTravelRealm("prev")}
+                  className="px-2 py-1.5 hover:bg-[#e8dcc0] border-r border-[#2b231d]/25 cursor-pointer"
+                  title="Travel to previous land"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <div className="flex items-center gap-1.5 px-2.5 py-1.5">
+                  <MapIcon className="w-3.5 h-3.5 text-[#b56a28]" />
+                  <span>{getBiomeForVault(selectedVault?.id ?? 1).title}</span>
+                </div>
+                <button
+                  onClick={() => handleTravelRealm("next")}
+                  className="px-2 py-1.5 hover:bg-[#e8dcc0] border-l border-[#2b231d]/25 cursor-pointer"
+                  title="Travel to next land"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Declutter / View Settings Toggle (Top-Right below Mute button) */}
+      {entered && (
+        <div className="fixed top-[68px] right-4 z-30 flex flex-col items-end gap-2">
+          <button
+            onClick={() => {
+              sfx.playClick();
+              setSettingsOpen((o) => !o);
+            }}
+            title="HUD & World Settings"
+            className={`w-10 h-10 rounded-xl border-2 border-[#2b231d] shadow-[2px_3px_0_#2b231d] flex items-center justify-center transition-transform active:translate-y-0.5 cursor-pointer ${
+              settingsOpen || hudSettings.minimalMode
+                ? "bg-[#d8eedf] text-[#1b573d]"
+                : "bg-[#f5eedc] hover:bg-[#efe4ca] text-[#2b231d]"
+            }`}
+          >
+            {settingsOpen ? <X className="w-4 h-4" /> : <SlidersHorizontal className="w-4 h-4" />}
+          </button>
+
+          {settingsOpen && (
+            <div className="w-56 rounded-2xl bg-[#f6efe0] border-2 border-[#2b231d] shadow-[0_6px_0_#2b231d] p-3 text-[#2b231d] space-y-2 animate-in fade-in zoom-in-95 duration-100">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#5e5144] px-1">
+                Display & Declutter
+              </div>
+              {(
+                [
+                  ["minimalMode", "Minimal HUD Mode"],
+                  ["showMinimap", "Show Minimap"],
+                  ["showQuestsBar", "Quests & Lands Bar"],
+                  ["showControlsHint", "Controls Hint"],
+                  ["showWindAndWeather", "Wind & Weather"],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  className="flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-[#ebe0c8] cursor-pointer text-[12px] font-semibold"
+                >
+                  <span>{label}</span>
+                  <input
+                    type="checkbox"
+                    checked={hudSettings[key]}
+                    onChange={(e) =>
+                      setHudSettings((prev) => ({ ...prev, [key]: e.target.checked }))
+                    }
+                    className="accent-[#2b7a57] w-4 h-4 cursor-pointer"
+                  />
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Interactive Woodland Lore & Guild Quests Storybook Modal */}
+      <QuestLoreModal
+        openLoreId={openLoreId}
+        quests={guildQuests}
+        onClose={() => setOpenLoreId(null)}
+        onFocusLandmark={(id) => setFocusLandmarkRequest({ id, nonce: Date.now() })}
       />
 
       {/* Atmospheric Title Screen over Live Orbiting 3D Compound */}
       {!entered && <TitleOverlay onEnter={handleEnterReserve} />}
 
       {/* Top Art-Deco Ribbon & Frameless Objective */}
-      {entered && (
+      {entered && !hudSettings.minimalMode && (
         <TopRibbon
           networkMode={networkMode}
           onToggleNetworkMode={(m) => {
@@ -861,16 +1063,16 @@ export default function App() {
         />
       )}
 
-      {/* Mission Outcome Banner */}
-      {session?.resolved && outcomeInfo && (
-        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-30 deco-panel w-[420px] max-w-[92vw]">
+      {/* Cozy Indie Outcome Card */}
+      {entered && session?.resolved && outcomeInfo && (
+        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-30 indie-card w-[410px] max-w-[92vw] overflow-hidden">
           <div
-            className={`px-4 py-2 flex items-center justify-between font-display text-xs font-extrabold tracking-[0.18em] ${
+            className={`px-4 py-2 border-b-2 border-[#2b231d] flex items-center justify-between font-pixel text-xs font-bold ${
               outcomeInfo.tone === "emerald"
-                ? "bg-[#59b57d] text-[#0c1610]"
+                ? "bg-[#67b87e] text-[#142419]"
                 : outcomeInfo.tone === "amber"
-                ? "bg-[#d98e32] text-[#171108]"
-                : "bg-[#c74646] text-[#1c0a0a]"
+                ? "bg-[#ebb44c] text-[#2b2012]"
+                : "bg-[#d96b52] text-[#fff8f0]"
             }`}
           >
             <span className="flex items-center gap-2">
@@ -883,22 +1085,22 @@ export default function App() {
             </span>
             <span className="font-mono">+{session.payoutAmount?.toLocaleString() ?? 0} cSYP</span>
           </div>
-          <div className="p-4 flex items-center justify-between gap-4">
-            <p className="text-xs text-[#d6c8ae] leading-relaxed">{outcomeInfo.subtitle}</p>
+          <div className="p-3.5 flex items-center justify-between gap-3">
+            <p className="text-xs text-[#4a3e31] leading-relaxed">{outcomeInfo.subtitle}</p>
             <button
               onClick={handleStartHeist}
-              className="shrink-0 deco-header px-3.5 py-2 font-display text-[11px] font-bold tracking-wider flex items-center gap-1.5 cursor-pointer"
+              className="shrink-0 indie-btn-amber px-3 py-1.5 font-pixel text-[10px] font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              RETRY
+              AGAIN
             </button>
           </div>
         </div>
       )}
 
-      {/* Subtle Toast */}
+      {/* Cozy Toast */}
       {toast && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-30 deco-ribbon px-4 py-1.5 font-mono text-xs text-[#f2e2be]">
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-30 indie-card-dark px-4 py-1.5 font-mono text-xs text-[#f5eedc]">
           {toast}
         </div>
       )}
