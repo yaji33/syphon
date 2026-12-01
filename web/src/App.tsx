@@ -20,6 +20,7 @@ import { BottomTrack, DossierTab } from "./components/BottomTrack";
 import { DossierPanel } from "./components/DossierPanel";
 import { TitleOverlay } from "./components/TitleOverlay";
 import { GuildQuest, QuestLoreModal } from "./components/QuestLoreModal";
+import { MobileGate } from "./components/MobileGate";
 import {
   ActiveSession,
   AppMode,
@@ -862,10 +863,29 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [entered, mode, session, selectedSector, busy, handleEnterReserve, handleStartHeist, handleExecuteBreach]);
 
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+    return window.innerWidth < 900 || (coarse && window.innerWidth < 1024);
+  });
+
+  useEffect(() => {
+    const checkViewport = () => {
+      const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+      setIsMobileViewport(window.innerWidth < 900 || (coarse && window.innerWidth < 1024));
+    };
+    window.addEventListener("resize", checkViewport);
+    return () => window.removeEventListener("resize", checkViewport);
+  }, []);
+
   const outcomeInfo =
     session?.resolved && session.outcomeCode !== undefined
       ? OUTCOME_META[session.outcomeCode]
       : null;
+
+  if (isMobileViewport) {
+    return <MobileGate />;
+  }
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#5d8746] select-none">
