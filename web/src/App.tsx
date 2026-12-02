@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ShieldCheck,
   AlertTriangle,
@@ -48,6 +48,7 @@ import {
   encryptTopUp,
   encryptVaultInputs,
   userDecryptHandle,
+  userDecryptHandles,
 } from "./lib/fhe";
 import {
   chainErrorMessage,
@@ -113,6 +114,14 @@ export default function App() {
 
   // Interactive Woodland Lore & Guild Quests State
   const [openLoreId, setOpenLoreId] = useState<string | null>(null);
+  const [scoutedAnyClue, setScoutedAnyClue] = useState(false);
+  const requestEpochRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
+  const simSnapshotRef = useRef<{
+    vaults: VaultItem[];
+    balance: number;
+    selectedVaultId: number;
+  } | null>(null);
   const [focusLandmarkRequest, setFocusLandmarkRequest] = useState<{ id: string; nonce: number } | null>(null);
   const [visitedWaystone, setVisitedWaystone] = useState(false);
   const [crackedAnyVault, setCrackedAnyVault] = useState(false);
@@ -170,7 +179,7 @@ export default function App() {
         title: "Dowse the Encrypted Glade",
         subtitle: "Start a raid and cast a Signal Ping or Thermal Scan (private FHE.allow decryption).",
         loreHint: "Scout [2]",
-        completed: Boolean(session && session.clues.length > 0),
+        completed: scoutedAnyClue || Boolean(session && session.clues.length > 0),
       },
       {
         id: "crack-vault",
@@ -182,12 +191,12 @@ export default function App() {
       {
         id: "build-shrine",
         title: "Master Architect",
-        subtitle: "Hide your own encrypted Shrine in BUILD [3] with a Relic, Mimic, and 2 Ward Traps.",
+        subtitle: "Hide your own encrypted Shrine in Build [3] with a Relic, Mimic, and 2 Ward Traps.",
         loreHint: "Build [3]",
         completed: vaults.some((v) => !v.isSyndicate),
       },
     ],
-    [visitedWaystone, session, crackedAnyVault, vaults]
+    [visitedWaystone, scoutedAnyClue, session, crackedAnyVault, vaults]
   );
 
   const handleInteractLandmark = useCallback((landmarkId: string) => {
@@ -220,10 +229,27 @@ export default function App() {
     [vaults, selectedVaultId]
   );
 
+  useEffect(() => {
+    if (session && session.clues.length > 0) {
+      setScoutedAnyClue(true);
+    }
+  }, [session]);
+
   const pushToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 4200);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 4200);
   }, []);
+
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    },
+    []
+  );
 
   const pushCipherLog = useCallback(
     (label: string, handle: string, acl: CipherLogEntry["acl"]) => {
@@ -242,12 +268,15 @@ export default function App() {
   );
 
   const refreshSepoliaState = useCallback(async () => {
+    const epoch = ++requestEpochRef.current;
     setBusy(true);
     try {
       const { signer, vault, credit } = await connectSepolia();
       const addr = await signer.getAddress();
+      if (requestEpochRef.current !== epoch) return;
       setWalletAddress(addr);
       const live = await loadLiveVaults(vault);
+      if (requestEpochRef.current !== epoch) return;
       const mapped: VaultItem[] = live.map((v) => ({
         id: Number(v.id),
         architect: v.architect,
@@ -263,12 +292,17 @@ export default function App() {
       setVaults(mapped);
       if (mapped.length > 0) setSelectedVaultId(mapped[0].id);
       const bal = await decryptCreditBalance(credit, signer);
+      if (requestEpochRef.current !== epoch) return;
       setBalance(Number(bal / DECIMALS));
       pushToast(`Synced ${mapped.length} live Sepolia vault(s).`);
     } catch (err) {
-      pushToast(chainErrorMessage(err));
+      if (requestEpochRef.current === epoch) {
+        pushToast(chainErrorMessage(err));
+      }
     } finally {
-      setBusy(false);
+      if (requestEpochRef.current === epoch) {
+        setBusy(false);
+      }
     }
   }, [pushToast]);
 
@@ -596,13 +630,15 @@ export default function App() {
         await vault.executeBreach(BigInt(session.id), enc.handles[0], enc.handles[1], enc.inputProof)
       ).wait();
       const sInfo = await vault.getSessionInfo(BigInt(session.id));
-      const outcome = Number(
-        await userDecryptHandle(sInfo.outcomeHandle, deployments.vaultAddress, signer)
-      ) as OutcomeCode;
-      const payout = Number(
-        BigInt(await userDecryptHandle(sInfo.payoutHandle, deployments.vaultAddress, signer)) /
-          DECIMALS
+      const decrypted = await userDecryptHandles(
+        [
+          { handle: sInfo.outcomeHandle, contractAddress: deployments.vaultAddress },
+          { handle: sInfo.payoutHandle, contractAddress: deployments.vaultAddress },
+        ],
+        signer
       );
+      const outcome = Number(decrypted[sInfo.outcomeHandle]) as OutcomeCode;
+      const payout = Number(BigInt(decrypted[sInfo.payoutHandle]) / DECIMALS);
       const bal = await decryptCreditBalance(credit, signer);
       setBalance(Number(bal / DECIMALS));
 
@@ -656,7 +692,7 @@ export default function App() {
         return;
       }
       setBalance((b) => (b ?? 0) - bounty);
-      const newId = vaults.length + 1;
+      const newId = vaults.reduce((max, v) => Math.max(max, v.id), 0) + 1;
       const bountyHandle = fakeHandle();
       const newVault: VaultItem = {
         id: newId,
@@ -777,7 +813,11 @@ export default function App() {
         try {
           const actor = walletAddress ?? SIM_ARCHITECT_ADDR;
           const res = simDeactivateVault(target, actor);
-          setVaults((prev) => prev.filter((v) => v.id !== vaultId));
+          const remaining = vaults.filter((v) => v.id !== vaultId);
+          setVaults(remaining);
+          if (selectedVaultId === vaultId && remaining.length > 0) {
+            setSelectedVaultId(remaining[0].id);
+          }
           setBalance((b) => (b ?? 0) + res.refund);
           setSession((s) => (s?.vaultId === vaultId ? null : s));
           sfx.playVaultDeploy();
@@ -838,6 +878,8 @@ export default function App() {
         sfx.playClick();
         setActiveTab((t) => (t === "ledger" ? null : "ledger"));
       } else if (e.key === "Escape") {
+        setOpenLoreId(null);
+        setSettingsOpen(false);
         setActiveTab(null);
       } else if (e.key.toLowerCase() === "r") {
         sfx.playClick();
@@ -849,7 +891,7 @@ export default function App() {
           if (!next) sfx.playClick();
           return next;
         });
-      } else if (e.key === " " && !busy) {
+      } else if (e.key === " " && !busy && !e.defaultPrevented && !openLoreId) {
         e.preventDefault();
         if (mode === "crew" && (!session || session.resolved)) {
           handleStartHeist();
@@ -861,7 +903,7 @@ export default function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [entered, mode, session, selectedSector, busy, handleEnterReserve, handleStartHeist, handleExecuteBreach]);
+  }, [entered, mode, session, selectedSector, busy, openLoreId, handleEnterReserve, handleStartHeist, handleExecuteBreach]);
 
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
@@ -910,11 +952,12 @@ export default function App() {
         focusLandmarkRequest={focusLandmarkRequest}
         onTravelRealm={handleTravelRealm}
         hudSettings={hudSettings}
+        modalOpen={Boolean(openLoreId)}
       />
 
-      {/* Compact Guild Quests & Multi-Land Realm Switcher (Top-Left, flush 296px with Syphon card above) */}
+      {/* Compact Guild Quests & Multi-Land Realm Switcher (Top-Left, flush 328px with Syphon card above) */}
       {entered && hudSettings.showQuestsBar && !hudSettings.minimalMode && (
-        <div className="fixed top-[134px] left-4 z-20 w-[296px] flex items-center gap-2">
+        <div className="fixed top-[134px] left-4 z-20 w-[328px] flex items-center gap-2">
           <button
             onClick={() => {
               sfx.playClick();
@@ -1024,14 +1067,32 @@ export default function App() {
         <TopRibbon
           networkMode={networkMode}
           onToggleNetworkMode={(m) => {
-            setNetworkMode(m);
+            if (m === networkMode) return;
+            requestEpochRef.current += 1;
+            setBusy(false);
             setSession(null);
+            setSelectedSector(null);
             if (m === "sepolia") {
+              // Snapshot simulation progress so returning to Sim doesn't wipe balance/vaults
+              simSnapshotRef.current = {
+                vaults,
+                balance: balance ?? 1000,
+                selectedVaultId,
+              };
+              setNetworkMode("sepolia");
               refreshSepoliaState();
             } else {
-              setVaults(createInitialSimVaults());
-              setSelectedVaultId(1);
-              setBalance(1000);
+              setNetworkMode("simulation");
+              const snap = simSnapshotRef.current;
+              if (snap) {
+                setVaults(snap.vaults);
+                setSelectedVaultId(snap.selectedVaultId);
+                setBalance(snap.balance);
+              } else {
+                setVaults(createInitialSimVaults());
+                setSelectedVaultId(1);
+                setBalance(1000);
+              }
               pushToast("Simulation mode active.");
             }
           }}
@@ -1111,10 +1172,10 @@ export default function App() {
       )}
 
       {/* Cozy Indie Outcome Card */}
-      {entered && session?.resolved && outcomeInfo && (
-        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-30 indie-card w-[410px] max-w-[92vw] overflow-hidden">
+      {entered && mode === "crew" && session?.resolved && outcomeInfo && (
+        <div className="fixed top-[88px] left-1/2 -translate-x-1/2 z-30 indie-card w-[410px] max-w-[92vw] overflow-hidden">
           <div
-            className={`px-4 py-2 border-b-2 border-[#2b231d] flex items-center justify-between font-pixel text-xs font-bold ${
+            className={`px-4 py-2 border-b-2 border-[#2b231d] flex items-center justify-between font-pixel text-xs font-medium ${
               outcomeInfo.tone === "emerald"
                 ? "bg-[#67b87e] text-[#142419]"
                 : outcomeInfo.tone === "amber"
@@ -1130,24 +1191,33 @@ export default function App() {
               )}
               {outcomeInfo.title}
             </span>
-            <span className="font-mono">+{session.payoutAmount?.toLocaleString() ?? 0} cSYP</span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono">+{session.payoutAmount?.toLocaleString() ?? 0} cSYP</span>
+              <button
+                onClick={() => setSession(null)}
+                aria-label="Dismiss outcome"
+                className="p-0.5 rounded hover:bg-black/15 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
           <div className="p-3.5 flex items-center justify-between gap-3">
             <p className="text-xs text-[#4a3e31] leading-relaxed">{outcomeInfo.subtitle}</p>
             <button
               onClick={handleStartHeist}
-              className="shrink-0 indie-btn-amber px-3 py-1.5 font-pixel text-[10px] font-bold flex items-center gap-1.5 cursor-pointer"
+              className="shrink-0 indie-btn-amber px-3 py-1.5 font-pixel text-[11px] font-medium flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              AGAIN
+              Again
             </button>
           </div>
         </div>
       )}
 
-      {/* Cozy Toast */}
+      {/* Cozy Toast (positioned cleanly below the top-center 3-step guide) */}
       {toast && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-30 indie-card-dark px-4 py-1.5 font-mono text-xs text-[#f5eedc]">
+        <div className="fixed top-[62px] left-1/2 -translate-x-1/2 z-30 indie-card-dark px-4 py-1.5 font-mono text-xs text-[#f5eedc]">
           {toast}
         </div>
       )}

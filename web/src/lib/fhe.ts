@@ -64,44 +64,88 @@ export async function encryptBreachInputs(
   return input.encrypt();
 }
 
+interface CachedDecryptAuth {
+  keypair: { publicKey: string; privateKey: string };
+  signature: string;
+  startTimestamp: number;
+  durationDays: number;
+  contractAddresses: string[];
+}
+
+const decryptAuthCache = new Map<string, CachedDecryptAuth>();
+
+export async function userDecryptHandles(
+  requests: { handle: string; contractAddress: string }[],
+  signer: Signer
+): Promise<Record<string, bigint | boolean>> {
+  const instance = await getFheInstance();
+  const userAddress = await signer.getAddress();
+  const contractAddresses = Array.from(new Set(requests.map((r) => r.contractAddress))).sort((a, b) =>
+    a.toLowerCase().localeCompare(b.toLowerCase())
+  );
+  const cacheKey = `${userAddress.toLowerCase()}:${contractAddresses.map((a) => a.toLowerCase()).join(",")}`;
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  let auth = decryptAuthCache.get(cacheKey);
+  if (!auth || nowSec - auth.startTimestamp > 23 * 3600) {
+    const keypair = instance.generateKeypair();
+    const startTimestamp = nowSec;
+    const durationDays = 1;
+    const eip712 = instance.createEIP712(
+      keypair.publicKey,
+      contractAddresses,
+      startTimestamp,
+      durationDays
+    );
+    const signature = await signer.signTypedData(
+      eip712.domain,
+      { UserDecryptRequestVerification: [...eip712.types.UserDecryptRequestVerification] },
+      eip712.message
+    );
+    auth = {
+      keypair,
+      signature: signature.replace("0x", ""),
+      startTimestamp,
+      durationDays,
+      contractAddresses,
+    };
+    decryptAuthCache.set(cacheKey, auth);
+  }
+
+  let results: Record<string, unknown>;
+  try {
+    results = await instance.userDecrypt(
+      requests,
+      auth.keypair.privateKey,
+      auth.keypair.publicKey,
+      auth.signature,
+      auth.contractAddresses,
+      userAddress,
+      auth.startTimestamp,
+      auth.durationDays
+    );
+  } catch (err) {
+    // Clear cached signature on relayer rejection so next attempt re-signs cleanly
+    decryptAuthCache.delete(cacheKey);
+    throw err;
+  }
+
+  const out: Record<string, bigint | boolean> = {};
+  for (const req of requests) {
+    const val = Object.entries(results).find(([key]) => key.toLowerCase() === req.handle.toLowerCase())?.[1];
+    if (typeof val !== "bigint" && typeof val !== "boolean") {
+      throw new Error("The relayer returned no numeric or boolean value for this handle.");
+    }
+    out[req.handle] = val;
+  }
+  return out;
+}
+
 export async function userDecryptHandle(
   handle: string,
   contractAddress: string,
   signer: Signer
 ): Promise<bigint | boolean> {
-  const instance = await getFheInstance();
-  const userAddress = await signer.getAddress();
-  const keypair = instance.generateKeypair();
-  const startTimestamp = Math.floor(Date.now() / 1000);
-  const durationDays = 1;
-  const contractAddresses = [contractAddress];
-
-  const eip712 = instance.createEIP712(
-    keypair.publicKey,
-    contractAddresses,
-    startTimestamp,
-    durationDays
-  );
-
-  const signature = await signer.signTypedData(
-    eip712.domain,
-    { UserDecryptRequestVerification: [...eip712.types.UserDecryptRequestVerification] },
-    eip712.message
-  );
-
-  const results = await instance.userDecrypt(
-    [{ handle, contractAddress }],
-    keypair.privateKey,
-    keypair.publicKey,
-    signature.replace("0x", ""),
-    contractAddresses,
-    userAddress,
-    startTimestamp,
-    durationDays
-  );
-
-  const value = Object.entries(results).find(([key]) => key.toLowerCase() === handle.toLowerCase())?.[1];
-  if (typeof value !== "bigint" && typeof value !== "boolean")
-    throw new Error("The relayer returned no numeric or boolean value for this handle.");
-  return value;
+  const results = await userDecryptHandles([{ handle, contractAddress }], signer);
+  return results[handle];
 }
