@@ -156,7 +156,11 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
             <div className="mt-1 flex items-center justify-between text-[11px] font-mono font-semibold text-[#3d3126]">
               <span className="flex items-center gap-1">
                 <Coins className="w-3.5 h-3.5 text-[#c78a22]" />
-                {balanceHidden ? "••••" : `${(balance ?? 0).toLocaleString()} cSYP`}
+                {balanceHidden
+                  ? "••••"
+                  : balance === null
+                  ? "Syncing..."
+                  : `${balance.toLocaleString()} cSYP`}
               </span>
               <div className="flex items-center gap-1">
                 <button

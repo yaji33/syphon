@@ -121,7 +121,7 @@ export async function userDecryptHandles(
 
   let results: Record<string, unknown> | null = null;
   let lastError: unknown = null;
-  const MAX_ATTEMPTS = 7;
+  const MAX_ATTEMPTS = 10;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     try {
       results = await instance.userDecrypt(
@@ -142,7 +142,7 @@ export async function userDecryptHandles(
         break;
       }
       if (attempt < MAX_ATTEMPTS - 1) {
-        await sleep(2200);
+        await sleep(2500);
       }
     }
   }

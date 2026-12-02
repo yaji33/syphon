@@ -379,15 +379,24 @@ export default function App() {
     setBusy(true);
     try {
       const { credit, signer } = await connectSepolia();
-      await (await credit.claimFaucet()).wait();
-      await ensureVaultOperator(credit, deployments.vaultAddress, signer);
       const addr = await signer.getAddress();
-      const handle = await credit.confidentialBalanceOf(addr);
-      pushCipherLog("cSYP Faucet Mint", handle, "PRIVATE (FHE.allow)");
+      setWalletAddress(addr);
+      try {
+        const mintTx = await credit.claimFaucet();
+        await mintTx.wait();
+        pushToast("Minted +1,000 cSYP! Syncing encrypted balance...");
+        await ensureVaultOperator(credit, deployments.vaultAddress, signer);
+        const handle = await credit.confidentialBalanceOf(addr);
+        pushCipherLog("cSYP Faucet Mint", handle, "PRIVATE (FHE.allow)", mintTx.hash);
+      } catch (mintErr) {
+        const msg = chainErrorMessage(mintErr);
+        if (!msg.includes("cooldown")) throw mintErr;
+        pushToast("Already claimed today. Syncing your cSYP balance...");
+      }
       const clear = await decryptCreditBalance(credit, signer);
       setBalance(Number(clear / DECIMALS));
       sfx.playMint();
-      pushToast("+1,000 confidential cSYP minted on Sepolia!");
+      pushToast(`Balance synced: ${Number(clear / DECIMALS).toLocaleString()} confidential cSYP.`);
     } catch (err) {
       pushToast(chainErrorMessage(err));
     } finally {
