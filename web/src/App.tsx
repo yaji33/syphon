@@ -117,6 +117,7 @@ export default function App() {
   // Interactive Woodland Lore & Guild Quests State
   const [openLoreId, setOpenLoreId] = useState<string | null>(null);
   const [scoutedAnyClue, setScoutedAnyClue] = useState(false);
+  const [hideSepoliaGuide, setHideSepoliaGuide] = useState(false);
   const [verifyingFairness, setVerifyingFairness] = useState(false);
   const [fairnessReveal, setFairnessReveal] = useState<{
     guard: number;
@@ -263,7 +264,7 @@ export default function App() {
   );
 
   const pushCipherLog = useCallback(
-    (label: string, handle: string, acl: CipherLogEntry["acl"]) => {
+    (label: string, handle: string, acl: CipherLogEntry["acl"], txHash?: string) => {
       setCipherLogs((prev) => [
         {
           id: crypto.randomUUID(),
@@ -271,6 +272,7 @@ export default function App() {
           handle,
           acl,
           timestamp: new Date().toLocaleTimeString(),
+          txHash,
         },
         ...prev.slice(0, 19),
       ]);
@@ -444,6 +446,7 @@ export default function App() {
       setActiveTab("ops");
       setScanPulse({ id: Date.now(), color: "#59b57d" });
       sfx.playHeistStart();
+      pushCipherLog(`Heist #${sessionId} Started`, tx.hash, "ONCHAIN CIPHERTEXT", tx.hash);
       pushToast(`Sepolia Heist #${sessionId} active.`);
     } catch (err) {
       pushToast(chainErrorMessage(err));
@@ -472,10 +475,10 @@ export default function App() {
       setBusy(true);
       try {
         const { vault, signer } = await connectSepolia();
-        await (await vault.reconSignalPing(BigInt(session.id), quadrant)).wait();
+        const pingTx = await vault.reconSignalPing(BigInt(session.id), quadrant);
+        await pingTx.wait();
         const sInfo = await vault.getSessionInfo(BigInt(session.id));
         const nextIntel = Number(sInfo.intelRemaining);
-        // C2: Sync intelRemaining from chain BEFORE async relayer decryption so UI never drifts
         setSession((prev) => (prev ? { ...prev, intelRemaining: nextIntel } : null));
         const handle: string = sInfo.lastPingHandle;
         const detected = Boolean(await userDecryptHandle(handle, deployments.vaultAddress, signer));
@@ -500,7 +503,7 @@ export default function App() {
         );
         setScanPulse({ id: Date.now(), color: detected ? "#59b57d" : "#d6b672" });
         sfx.playReconPing(detected);
-        pushCipherLog(`Signal Ping Q${quadrant}`, handle, "PRIVATE (FHE.allow)");
+        pushCipherLog(`Signal Ping Q${quadrant}`, handle, "PRIVATE (FHE.allow)", pingTx.hash);
       } catch (err) {
         pushToast(chainErrorMessage(err));
       } finally {
@@ -534,10 +537,10 @@ export default function App() {
       setBusy(true);
       try {
         const { vault, signer } = await connectSepolia();
-        await (await vault.reconThermalScan(BigInt(session.id), isRow, lineIndex)).wait();
+        const thermalTx = await vault.reconThermalScan(BigInt(session.id), isRow, lineIndex);
+        await thermalTx.wait();
         const sInfo = await vault.getSessionInfo(BigInt(session.id));
         const nextIntel = Number(sInfo.intelRemaining);
-        // C2: Sync intelRemaining from chain BEFORE async relayer decryption
         setSession((prev) => (prev ? { ...prev, intelRemaining: nextIntel } : null));
         const handle: string = sInfo.lastThermalHandle;
         const count = Number(await userDecryptHandle(handle, deployments.vaultAddress, signer));
@@ -565,7 +568,8 @@ export default function App() {
         pushCipherLog(
           `Thermal ${isRow ? "Row" : "Col"} ${lineIndex}`,
           handle,
-          "PRIVATE (FHE.allow)"
+          "PRIVATE (FHE.allow)",
+          thermalTx.hash
         );
       } catch (err) {
         pushToast(chainErrorMessage(err));
@@ -652,9 +656,13 @@ export default function App() {
         selectedSector,
         selectedTool
       );
-      await (
-        await vault.executeBreach(BigInt(session.id), enc.handles[0], enc.handles[1], enc.inputProof)
-      ).wait();
+      const breachTx = await vault.executeBreach(
+        BigInt(session.id),
+        enc.handles[0],
+        enc.handles[1],
+        enc.inputProof
+      );
+      await breachTx.wait();
       const sInfo = await vault.getSessionInfo(BigInt(session.id));
       const decrypted = await userDecryptHandles(
         [
@@ -688,8 +696,8 @@ export default function App() {
         id: Date.now(),
       });
       sfx.playBreachOutcome(outcome);
-      pushCipherLog("Breach Outcome (euint8)", sInfo.outcomeHandle, "PUBLIC DECRYPT");
-      pushCipherLog("ERC-7984 Payout (euint64)", sInfo.payoutHandle, "PRIVATE (FHE.allow)");
+      pushCipherLog("Breach Outcome (euint8)", sInfo.outcomeHandle, "PRIVATE (FHE.allow)", breachTx.hash);
+      pushCipherLog("ERC-7984 Payout (euint64)", sInfo.payoutHandle, "PRIVATE (FHE.allow)", breachTx.hash);
     } catch (err) {
       pushToast(chainErrorMessage(err));
     } finally {
@@ -1331,7 +1339,67 @@ export default function App() {
         </div>
       )}
 
-      {/* Cozy Toast (positioned cleanly below the top-center 3-step guide) */}
+      {entered &&
+        networkMode === "sepolia" &&
+        !hideSepoliaGuide &&
+        !hudSettings.minimalMode &&
+        (!walletAddress || (balance ?? 0) === 0 || !session) && (
+          <div className="fixed top-[110px] right-4 z-20 indie-card w-[248px] p-3 space-y-2 text-[#2b231d]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-pixel text-[12px] font-medium">Sepolia Quickstart</span>
+              <button
+                onClick={() => setHideSepoliaGuide(true)}
+                aria-label="Hide Sepolia quickstart"
+                className="p-0.5 rounded hover:bg-[#e8dcc0] cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+            <div className="space-y-1.5 text-[11px] font-body">
+              <button
+                onClick={handleConnectWallet}
+                className="w-full flex items-center justify-between px-2 py-1 rounded bg-[#fbf7eb] border border-[#2b231d]/25 hover:border-[#2b231d] cursor-pointer text-left"
+              >
+                <span>1. Connect Sepolia Wallet</span>
+                <span className="font-mono text-[10px] font-semibold text-[#1b573d]">
+                  {walletAddress ? "✓" : "Go"}
+                </span>
+              </button>
+              <button
+                onClick={handleClaimFaucet}
+                disabled={busy || !walletAddress}
+                className="w-full flex items-center justify-between px-2 py-1 rounded bg-[#fbf7eb] border border-[#2b231d]/25 hover:border-[#2b231d] disabled:opacity-50 cursor-pointer text-left"
+              >
+                <span>2. Claim +1K cSYP</span>
+                <span className="font-mono text-[10px] font-semibold text-[#1b573d]">
+                  {(balance ?? 0) > 0 ? "✓" : "Mint"}
+                </span>
+              </button>
+              <button
+                onClick={handleStartHeist}
+                disabled={busy || !walletAddress || (balance ?? 0) === 0}
+                className="w-full flex items-center justify-between px-2 py-1 rounded bg-[#fbf7eb] border border-[#2b231d]/25 hover:border-[#2b231d] disabled:opacity-50 cursor-pointer text-left"
+              >
+                <span>3. Start Encrypted Raid</span>
+                <span className="font-mono text-[10px] font-semibold text-[#1b573d]">
+                  {session ? "✓" : "Raid"}
+                </span>
+              </button>
+            </div>
+            <div className="pt-1 border-t border-[#2b231d]/15 flex items-center justify-between text-[10px] font-mono text-[#6b5a47]">
+              <span>Need gas?</span>
+              <a
+                href="https://cloud.google.com/application/web3/faucet/ethereum/sepolia"
+                target="_blank"
+                rel="noreferrer"
+                className="underline text-[#2b7a57] hover:text-[#1b573d]"
+              >
+                Sepolia ETH ↗
+              </a>
+            </div>
+          </div>
+        )}
+
       {toast && (
         <div className="fixed top-[62px] left-1/2 -translate-x-1/2 z-30 indie-card-dark px-4 py-1.5 font-mono text-xs text-[#f5eedc]">
           {toast}

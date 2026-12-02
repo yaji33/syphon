@@ -586,6 +586,16 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
                         <span className="text-[9px] px-1 py-0.5 rounded bg-[#e6d9bc] text-[#4a3e31] shrink-0">
                           {entry.acl.startsWith("PRIVATE") ? "FHE.allow" : "ONCHAIN"}
                         </span>
+                        {entry.txHash && (
+                          <a
+                            href={`https://sepolia.etherscan.io/tx/${entry.txHash}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[9px] px-1 py-0.5 rounded bg-[#d8eedf] text-[#1b573d] hover:underline shrink-0"
+                          >
+                            Tx ↗
+                          </a>
+                        )}
                       </div>
                       <div className="text-[10px] text-[#7a6b58] truncate">
                         {entry.handle.slice(0, 16)}…{entry.handle.slice(-8)}
@@ -593,6 +603,7 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
                     </div>
                     <button
                       onClick={() => handleCopy(entry.id, entry.handle)}
+                      aria-label="Copy handle"
                       className="p-1 text-[#5c4e3f] hover:text-[#2b231d] cursor-pointer shrink-0"
                     >
                       {copiedId === entry.id ? (

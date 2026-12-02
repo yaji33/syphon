@@ -8,27 +8,27 @@ export const TOOL_META: Record<
   { name: string; short: string; desc: string; color: string }
 > = {
   0: {
-    name: "No Tool",
-    short: "BARE",
-    desc: "Raw breach. Zero countermeasure protection.",
+    name: "No Gear",
+    short: "Bare",
+    desc: "Unassisted entry with no ward or sentinel protection.",
     color: "#94a3b8",
   },
   1: {
-    name: "EMP Jammer",
-    short: "EMP",
-    desc: "Neutralizes encrypted Laser tripwires on target sector.",
+    name: "Ward Disarmer",
+    short: "Disarm",
+    desc: "Neutralizes encrypted Runic Ward traps on the chosen building.",
     color: "#00f0ff",
   },
   2: {
-    name: "Optical Cloak",
-    short: "CLOAK",
-    desc: "Slips past the onchain-random Guard Patrol.",
+    name: "Shadow Cloak",
+    short: "Cloak",
+    desc: "Slips past the onchain-random patrolling Sentinel.",
     color: "#a855f7",
   },
   3: {
-    name: "Decoy Spoofer",
-    short: "SPOOF",
-    desc: "Recovers your cSYP stake if you hit a Decoy Safe.",
+    name: "Trickster Charm",
+    short: "Charm",
+    desc: "Recovers your cSYP stake if you open a Mimic shrine.",
     color: "#ffb020",
   },
 };
@@ -39,35 +39,35 @@ export const OUTCOME_META: Record<
   OutcomeCode,
   { title: string; subtitle: string; tone: "emerald" | "amber" | "crimson" | "slate" }
 > = {
-  0: { title: "PENDING", subtitle: "Awaiting breach execution.", tone: "slate" },
+  0: { title: "Void Raid", subtitle: "Shrine closed before settlement. Entry stake refunded.", tone: "slate" },
   1: {
-    title: "BUSTED — GUARD PATROL",
-    subtitle: "Intercepted by the encrypted onchain Guard. Stake forfeited to Architect.",
+    title: "Caught by Sentinel",
+    subtitle: "Intercepted by the onchain random Sentinel. Stake forfeited to the Architect.",
     tone: "crimson",
   },
   2: {
-    title: "TRIPPED LASER GRID",
-    subtitle: "Triggered an encrypted laser sensor. Stake forfeited to Architect.",
+    title: "Tripped Runic Ward",
+    subtitle: "Triggered an encrypted Runic Ward trap. Stake forfeited to the Architect.",
     tone: "crimson",
   },
   3: {
-    title: "DECOY SAFE — LOCKDOWN",
-    subtitle: "Cracked a decoy safe and tripped silent alarm. Stake forfeited.",
+    title: "Mimic Trap Triggered",
+    subtitle: "Opened a Mimic shrine without a Trickster Charm. Stake forfeited.",
     tone: "crimson",
   },
   4: {
-    title: "DECOY SPOOFED — EXTRACTED",
-    subtitle: "Hit a decoy, but your Decoy Spoofer masked the alarm. Entry fee refunded.",
+    title: "Mimic Charmed",
+    subtitle: "Your Trickster Charm fooled the Mimic. Entry stake refunded.",
     tone: "amber",
   },
   5: {
-    title: "EMPTY SECTOR — BUSTED",
-    subtitle: "No vault at target coordinates. Security swept the floor.",
+    title: "Empty Building",
+    subtitle: "No relic hidden at this building. Your entry stake went to the Architect.",
     tone: "crimson",
   },
   6: {
-    title: "VAULT SYPHONED!",
-    subtitle: "Encrypted vault cracked. 50% of confidential cSYP stash transferred to you.",
+    title: "Relic Syphoned!",
+    subtitle: "Encrypted shrine cracked. 50% of the confidential cSYP stash was transferred to you.",
     tone: "emerald",
   },
 };
@@ -124,6 +124,7 @@ export interface CipherLogEntry {
   handle: string;
   acl: "PRIVATE (FHE.allow)" | "PUBLIC DECRYPT" | "ONCHAIN CIPHERTEXT";
   timestamp: string;
+  txHash?: string;
 }
 
 export type ArchitectBrush = "vault" | "decoy" | "laser1" | "laser2";
