@@ -4,7 +4,10 @@ import * as path from "path";
 
 async function main() {
   const [deployer] = await ethers.getSigners();
-  console.log("Deploying SYPHON with account:", deployer.address);
+  if (!deployer) {
+    throw new Error("No deployer signer found. Set PRIVATE_KEY and SEPOLIA_RPC_URL in contracts/.env");
+  }
+  console.log("Deploying Syphon with account:", deployer.address);
 
   const CreditFactory = await ethers.getContractFactory("SyphonCredit");
   const credit = await CreditFactory.deploy();
@@ -19,16 +22,17 @@ async function main() {
   console.log("SyphonVault deployed to:", vaultAddress);
 
   // Mint initial cSYP to deployer and approve SyphonVault as ERC-7984 operator
-  const seedTotal = 5_000_000_000n; // 5,000 cSYP (6 decimals)
+  const seedTotal = 7_500_000_000n; // 7,500 cSYP (6 decimals)
   await (await credit.mintPlain(deployer.address, seedTotal)).wait();
   const maxExpiry = (1n << 48n) - 1n;
   await (await credit.setOperator(vaultAddress, maxExpiry)).wait();
 
-  // Seed 3 trustless Syndicate Vaults with onchain FHE.rand blueprints
+  // Seed 4 trustless Woodland Syndicate Vaults with onchain FHE.rand blueprints
   const syndicateVaults = [
-    { codename: "OBSIDIAN-01", tier: 1, entryFee: 25_000_000n, bounty: 500_000_000n },
-    { codename: "NEON-CITADEL", tier: 2, entryFee: 50_000_000n, bounty: 1_200_000_000n },
-    { codename: "BLACK-SPIRE", tier: 3, entryFee: 100_000_000n, bounty: 2_500_000_000n },
+    { codename: "OAKHAVEN", tier: 1, entryFee: 25_000_000n, bounty: 500_000_000n },
+    { codename: "BELLTOWER", tier: 2, entryFee: 50_000_000n, bounty: 1_200_000_000n },
+    { codename: "ELDERMILL", tier: 3, entryFee: 100_000_000n, bounty: 2_500_000_000n },
+    { codename: "MOSSGLOW", tier: 2, entryFee: 40_000_000n, bounty: 900_000_000n },
   ];
 
   for (const v of syndicateVaults) {
