@@ -3877,29 +3877,6 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
           <div className="font-body text-[11px] font-semibold text-[#3b7a5e]">{realmBanner.subtitle}</div>
         </div>
       )}
-      {entered && hudSettings.showControlsHint && !hudSettings.minimalMode && (
-        <div className="indie-card fixed bottom-4 left-4 z-10 pointer-events-none hidden md:flex items-center gap-2 h-9 px-3 text-[11.5px] font-medium text-[#2b231d]">
-          <span className="px-1.5 py-0.5 rounded bg-[#e8dcc0] border border-[#2b231d]/40 font-mono text-[10px]">
-            WASD
-          </span>
-          <span className="font-body font-semibold">Walk</span>
-          <span className="opacity-35">·</span>
-          <span className="px-1.5 py-0.5 rounded bg-[#e8dcc0] border border-[#2b231d]/40 font-mono text-[10px]">
-            Shift
-          </span>
-          <span className="font-body font-semibold">Run</span>
-          <span className="opacity-35">·</span>
-          <span className="font-body font-semibold">
-            {nearbyLandmark === "travelWest" || nearbyLandmark === "travelEast"
-              ? "Space to Travel"
-              : nearbyLandmark
-              ? "Space to Read"
-              : nearbySector !== null
-              ? "Space to Select"
-              : "Scroll Zoom"}
-          </span>
-        </div>
-      )}
       {entered && hudSettings.showMinimap && !hudSettings.minimalMode && (
         <div className="fixed bottom-4 right-4 z-10 hidden md:flex flex-col items-end">
           <div className="indie-card p-1.5">

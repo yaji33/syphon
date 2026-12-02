@@ -1206,7 +1206,6 @@ export default function App() {
                   ["minimalMode", "Minimal HUD Mode"],
                   ["showMinimap", "Show Minimap"],
                   ["showQuestsBar", "Quests & Lands Bar"],
-                  ["showControlsHint", "Controls Hint"],
                   ["showWindAndWeather", "Wind & Weather"],
                 ] as const
               ).map(([key, label]) => (
@@ -1225,6 +1224,35 @@ export default function App() {
                   />
                 </label>
               ))}
+              <div className="pt-2 border-t border-[#2b231d]/15 space-y-1.5 px-1">
+                <div className="font-pixel text-[12px] font-medium text-[#2b231d]">Controls</div>
+                <div className="space-y-1 text-[11px] font-body text-[#4a3e31]">
+                  <div className="flex items-center justify-between">
+                    <span>Walk / Run</span>
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#e8dcc0] border border-[#2b231d]/30">
+                      WASD + Shift
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Zoom / Pan</span>
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#e8dcc0] border border-[#2b231d]/30">
+                      Scroll / Drag
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Interact / Raid</span>
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#e8dcc0] border border-[#2b231d]/30">
+                      Space / Click
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Panels / Reset</span>
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#e8dcc0] border border-[#2b231d]/30">
+                      1-4 / R / M
+                    </span>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </div>
