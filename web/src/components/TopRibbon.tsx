@@ -137,7 +137,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
       )}
 
       {/* TOP-LEFT: Cozy Character / Pouch Card (width-matched to Quests + Realm bar below) */}
-      <div className="fixed top-4 left-4 z-20 indie-card p-2.5 w-[296px] space-y-2">
+      <div className="fixed top-4 left-4 z-20 indie-card p-2.5 w-[328px] space-y-2">
         <div className="flex items-center gap-2.5">
           <RoguePortrait />
           <div className="flex-1 min-w-0">
@@ -197,7 +197,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
           <div className="flex rounded-md overflow-hidden border border-[#2b231d]">
             <button
               onClick={() => onToggleNetworkMode("simulation")}
-              className={`px-2 py-0.5 font-mono text-[9.5px] font-medium cursor-pointer ${
+              disabled={busy}
+              className={`px-2 py-0.5 font-mono text-[9.5px] font-medium cursor-pointer disabled:opacity-50 ${
                 networkMode === "simulation" ? "bg-[#2b231d] text-[#f5eedc]" : "bg-[#f5eedc] text-[#5c4e40]"
               }`}
             >
@@ -205,7 +206,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
             </button>
             <button
               onClick={() => onToggleNetworkMode("sepolia")}
-              className={`px-2 py-0.5 font-mono text-[9.5px] font-medium flex items-center gap-1 cursor-pointer ${
+              disabled={busy}
+              className={`px-2 py-0.5 font-mono text-[9.5px] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
                 networkMode === "sepolia" ? "bg-[#4a9c6d] text-[#fffdf5]" : "bg-[#f5eedc] text-[#5c4e40]"
               }`}
             >

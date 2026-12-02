@@ -248,15 +248,15 @@ function pixelizeSprite(src: HTMLCanvasElement, targetPixelH: number): HTMLCanva
   const aspect = src.width / src.height;
   const pw = Math.max(12, Math.round(targetPixelH * aspect));
   const ph = Math.max(12, Math.round(targetPixelH));
-  const out = document.createElement("canvas");
-  out.width = pw;
-  out.height = ph;
-  const octx = out.getContext("2d", { willReadFrequently: true })!;
+  const scratch = document.createElement("canvas");
+  scratch.width = pw;
+  scratch.height = ph;
+  const sctx = scratch.getContext("2d", { willReadFrequently: true })!;
   // Nearest-neighbor keeps pixel edges razor-sharp even at 2.2x max zoom
-  octx.imageSmoothingEnabled = false;
-  octx.drawImage(src, 0, 0, pw, ph);
+  sctx.imageSmoothingEnabled = false;
+  sctx.drawImage(src, 0, 0, pw, ph);
 
-  const imgData = octx.getImageData(0, 0, pw, ph);
+  const imgData = sctx.getImageData(0, 0, pw, ph);
   const d = imgData.data;
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] < 130) {
@@ -269,7 +269,15 @@ function pixelizeSprite(src: HTMLCanvasElement, targetPixelH: number): HTMLCanva
       d[i + 2] = Math.round(d[i + 2] / 6) * 6;
     }
   }
-  octx.putImageData(imgData, 0, 0);
+  sctx.putImageData(imgData, 0, 0);
+
+  // Blit to a GPU-backed canvas (no willReadFrequently) for fast 60fps drawImage
+  const out = document.createElement("canvas");
+  out.width = pw;
+  out.height = ph;
+  const octx = out.getContext("2d")!;
+  octx.imageSmoothingEnabled = false;
+  octx.drawImage(scratch, 0, 0);
   return out;
 }
 
@@ -466,6 +474,9 @@ export function loadSpriteAtlas(): Promise<SpriteAtlas> {
     props.mountain = extractMagentaKeyCell(fImg, 1, 1, 2, 2, 224, 2);
 
     return { buildings, props };
+  }).catch((err) => {
+    cachedAtlasPromise = null;
+    throw err;
   });
   return cachedAtlasPromise;
 }
@@ -583,11 +594,23 @@ export function getBiomeThemedSprite(
 
   const w = base.width;
   const h = base.height;
-  const out = document.createElement("canvas");
-  out.width = w;
-  out.height = h;
-  const ctx = out.getContext("2d", { willReadFrequently: true })!;
+  const scratch = document.createElement("canvas");
+  scratch.width = w;
+  scratch.height = h;
+  const ctx = scratch.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(base, 0, 0);
+
+  const finalizeGpu = (data: ImageData) => {
+    ctx.putImageData(data, 0, 0);
+    const gpuCanvas = document.createElement("canvas");
+    gpuCanvas.width = w;
+    gpuCanvas.height = h;
+    const gctx = gpuCanvas.getContext("2d")!;
+    gctx.imageSmoothingEnabled = false;
+    gctx.drawImage(scratch, 0, 0);
+    biomeSpriteCache.set(cacheKey, gpuCanvas);
+    return gpuCanvas;
+  };
 
   const imgData = ctx.getImageData(0, 0, w, h);
   const d = imgData.data;
@@ -621,9 +644,7 @@ export function getBiomeThemedSprite(
       }
     }
     if (biomeId === "spring") {
-      ctx.putImageData(imgData, 0, 0);
-      biomeSpriteCache.set(cacheKey, out);
-      return out;
+      return finalizeGpu(imgData);
     }
   }
 
@@ -769,7 +790,5 @@ export function getBiomeThemedSprite(
     }
   }
 
-  ctx.putImageData(imgData, 0, 0);
-  biomeSpriteCache.set(cacheKey, out);
-  return out;
+  return finalizeGpu(imgData);
 }

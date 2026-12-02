@@ -46,6 +46,7 @@ interface VillageTilemapEngineProps {
   focusLandmarkRequest?: { id: string; nonce: number } | null;
   onTravelRealm?: (direction: "prev" | "next") => void;
   hudSettings?: WorldHudSettings;
+  modalOpen?: boolean;
 }
 
 export interface RealmBiome {
@@ -1564,6 +1565,7 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
     showWindAndWeather: true,
     minimalMode: false,
   },
+  modalOpen = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
@@ -1699,6 +1701,7 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
     controlModeRef.current = "click";
     rogueRef.current.x = PLAZA_CX;
     rogueRef.current.y = PLAZA_CY + 145;
+    breachBurstRef.current = null;
   }, [cameraResetNonce, entered, vaultId]);
 
   useEffect(() => {
@@ -1731,6 +1734,13 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
     }
   }, [breachFlash, session?.outcomeCode]);
 
+  // Clear held movement keys whenever a modal or realm loading overlay opens
+  useEffect(() => {
+    if (modalOpen || loadingInfo) {
+      keysRef.current = {};
+    }
+  }, [modalOpen, loadingInfo]);
+
   // WASD + Arrow Keys movement + [E]/[Space]/[Enter] interact
   useEffect(() => {
     const isTyping = () => {
@@ -1738,7 +1748,7 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
       return el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT");
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!entered || isTyping()) return;
+      if (!entered || modalOpen || loadingInfo || isTyping()) return;
       const k = e.key.toLowerCase();
       if (
         k === "w" ||
@@ -1776,15 +1786,15 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
     const onBlur = () => {
       keysRef.current = {};
     };
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [entered, onSelectSector, onInteractLandmark, onTravelRealm]);
+  }, [entered, modalOpen, loadingInfo, onSelectSector, onInteractLandmark, onTravelRealm]);
 
   const { quadStatus, lineHeat } = useMemo(() => {
     const qMap: Record<number, "hit" | "miss"> = {};
