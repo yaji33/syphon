@@ -19,9 +19,11 @@ describe("SYPHON — SyphonCredit & SyphonVault (FHEVM)", function () {
     await vault.waitForDeployment();
     const vaultAddress = await vault.getAddress();
 
-    // Claim faucet & approve vault operator for architect and crew
+    // Claim faucet & approve vault operator for deployer, architect, and crew
+    await (await credit.connect(deployer).claimFaucet()).wait();
     await (await credit.connect(architect).claimFaucet()).wait();
     await (await credit.connect(crew).claimFaucet()).wait();
+    await (await credit.connect(deployer).setOperator(vaultAddress, MAX_UINT48)).wait();
     await (await credit.connect(architect).setOperator(vaultAddress, MAX_UINT48)).wait();
     await (await credit.connect(crew).setOperator(vaultAddress, MAX_UINT48)).wait();
 
@@ -71,7 +73,7 @@ describe("SYPHON — SyphonCredit & SyphonVault (FHEVM)", function () {
         )
     ).wait();
 
-    const info = await vault.getVaultInfo(1);
+    const [info] = await vault.getVaultBatch(1, 1);
     expect(info.codename).to.equal("PHANTOM-CORE");
     expect(info.active).to.equal(true);
 
@@ -197,37 +199,37 @@ describe("SYPHON — SyphonCredit & SyphonVault (FHEVM)", function () {
   }
 
   it("credits actual deposits, restricts closure, and refunds the bounty and pending stake once", async function () {
-    const { architect, crew, credit, creditAddress, vault, vaultAddress } = await deployFixture();
-    await vault.connect(architect).spawnSyndicateVault("CLOSING", 2, 50, 201);
+    const { deployer, crew, credit, creditAddress, vault, vaultAddress } = await deployFixture();
+    await vault.connect(deployer).spawnSyndicateVault("CLOSING", 2, 50, 201);
     for (const amount of [99, 1_000_000_001]) {
-      const topUp = await fhevm.createEncryptedInput(vaultAddress, architect.address).add64(amount).encrypt();
+      const topUp = await fhevm.createEncryptedInput(vaultAddress, deployer.address).add64(amount).encrypt();
       await expect(vault.connect(crew).topUpVault(1, topUp.handles[0], topUp.inputProof))
         .to.be.revertedWithCustomError(vault, "NotArchitect");
-      await vault.connect(architect).topUpVault(1, topUp.handles[0], topUp.inputProof);
+      await vault.connect(deployer).topUpVault(1, topUp.handles[0], topUp.inputProof);
     }
     const decryptBounty = async () => fhevm.userDecryptEuint(FhevmType.euint64,
-      (await vault.getVaultInfo(1)).bountyHandle, vaultAddress, architect);
+      (await vault.getVaultBatch(1, 1))[0].bountyHandle, vaultAddress, deployer);
     expect(await decryptBounty()).to.equal(300n);
     await vault.connect(crew).startHeist(1);
     await expect(vault.connect(crew).deactivateVault(1)).to.be.revertedWithCustomError(vault, "NotArchitect");
-    await vault.connect(architect).deactivateVault(1);
+    await vault.connect(deployer).deactivateVault(1);
     expect(await decryptBounty()).to.equal(0n);
     expect(await vault.getVaultCount()).to.equal(1n);
     expect((await vault.getVaultBatch(1, 50))[0].active).to.equal(false);
     expect(await vault.getVaultBatch(2, 50)).to.have.length(0);
-    await expect(vault.connect(architect).deactivateVault(1)).to.be.revertedWithCustomError(vault, "InvalidVault");
+    await expect(vault.connect(deployer).deactivateVault(1)).to.be.revertedWithCustomError(vault, "InvalidVault");
     await expect(vault.connect(crew).startHeist(1)).to.be.revertedWithCustomError(vault, "InvalidVault");
     const input = await fhevm.createEncryptedInput(vaultAddress, crew.address).add8(0).add8(0).encrypt();
     const resolve = () => vault.connect(crew).executeBreach(1, input.handles[0], input.handles[1], input.inputProof);
     await resolve();
     await expect(resolve()).to.be.revertedWithCustomError(vault, "SessionAlreadyResolved");
-    for (const owner of [architect, crew]) {
-      expect(await fhevm.userDecryptEuint(FhevmType.euint64, await credit.confidentialBalanceOf(owner.address),
-        creditAddress, owner)).to.equal(1_000_000_000n);
+    for (const acct of [deployer, crew]) {
+      expect(await fhevm.userDecryptEuint(FhevmType.euint64, await credit.confidentialBalanceOf(acct.address),
+        creditAddress, acct)).to.equal(1_000_000_000n);
     }
   });
 
-  it("keeps recon and settlement gated on the actual stake received", async function () {
+  it("keeps recon and settlement gated on the actual stake received and exposes funded to crew", async function () {
     const { architect, crew, vault, vaultAddress } = await deployFixture();
     const layout = await fhevm.createEncryptedInput(vaultAddress, architect.address)
       .add64(201).add8(5).add8(6).add8(12).add8(13).encrypt();
@@ -235,6 +237,9 @@ describe("SYPHON — SyphonCredit & SyphonVault (FHEVM)", function () {
     await vault.connect(architect).createVault("STAKE", 1, 1_000_000_001n, bounty, safe,
       decoy, laser1, laser2, layout.inputProof);
     await vault.connect(crew).startHeist(1);
+    const fairness = await vault.getSessionFairnessHandles(1);
+    expect(await fhevm.userDecryptEbool(fairness.fundedHandle, vaultAddress, crew)).to.equal(false);
+
     await vault.connect(crew).reconSignalPing(1, 0);
     await vault.connect(crew).reconThermalScan(1, true, 3);
     const input = await fhevm.createEncryptedInput(vaultAddress, crew.address).add8(5).add8(2).encrypt();
@@ -243,26 +248,66 @@ describe("SYPHON — SyphonCredit & SyphonVault (FHEVM)", function () {
     expect(await fhevm.userDecryptEbool(session.lastPingHandle, vaultAddress, crew)).to.equal(false);
     expect(await fhevm.userDecryptEuint(FhevmType.euint8, session.lastThermalHandle, vaultAddress, crew)).to.equal(0n);
     expect(await fhevm.userDecryptEuint(FhevmType.euint64, session.payoutHandle, vaultAddress, crew)).to.equal(0n);
-    expect(await fhevm.userDecryptEuint(FhevmType.euint64, (await vault.getVaultInfo(1)).bountyHandle,
+    expect(await fhevm.userDecryptEuint(FhevmType.euint64, (await vault.getVaultBatch(1, 1))[0].bountyHandle,
       vaultAddress, architect)).to.equal(201n);
   });
 
-  it("spawns a trustless Syndicate Vault using onchain FHE randomness", async function () {
-    const { architect, crew, vault } = await deployFixture();
+  it("spawns a trustless Syndicate Vault, re-rolls layout per session, and reveals fairness handles after breach", async function () {
+    const { deployer, architect, crew, vault, vaultAddress } = await deployFixture();
+
+    await expect(
+      vault.connect(architect).spawnSyndicateVault("SPAM", 1, 50_000_000n, 100_000_000n)
+    ).to.be.revertedWithCustomError(vault, "Unauthorized");
 
     await (
       await vault
-        .connect(architect)
+        .connect(deployer)
         .spawnSyndicateVault("SYNDICATE-ZERO", 3, 50_000_000n, 300_000_000n)
     ).wait();
 
-    const info = await vault.getVaultInfo(1);
+    const [info] = await vault.getVaultBatch(1, 1);
     expect(info.isSyndicate).to.equal(true);
     expect(info.codename).to.equal("SYNDICATE-ZERO");
 
+    // Two independent sessions on the same Syndicate vault must roll distinct encrypted vault handles (C1)
     await (await vault.connect(crew).startHeist(1)).wait();
-    await (await vault.connect(crew).reconSignalPing(1, 0)).wait();
-    const s = await vault.getSessionInfo(1);
-    expect(s.intelRemaining).to.equal(1);
+    await (await vault.connect(crew).startHeist(1)).wait();
+    const f1 = await vault.getSessionFairnessHandles(1);
+    const f2 = await vault.getSessionFairnessHandles(2);
+    expect(f1.vaultHandle).to.not.equal(f2.vaultHandle);
+    expect(await fhevm.userDecryptEbool(f1.fundedHandle, vaultAddress, crew)).to.equal(true);
+
+    // Non-crew cannot decrypt guardPos before resolution
+    await rejects(
+      async () => await fhevm.userDecryptEuint(FhevmType.euint8, f1.guardHandle, vaultAddress, architect),
+      /not authorized|not allowed|permission/i
+    );
+
+    // Breach session 1 -> fairness handles become publicly decryptable while outcome stays private to crew+architect
+    const breachInput = await fhevm.createEncryptedInput(vaultAddress, crew.address).add8(0).add8(1).encrypt();
+    await (
+      await vault.connect(crew).executeBreach(1, breachInput.handles[0], breachInput.handles[1], breachInput.inputProof)
+    ).wait();
+
+    const post = await vault.getSessionFairnessHandles(1);
+    expect(post.resolved).to.equal(true);
+    const clearGuard = await fhevm.publicDecryptEuint(FhevmType.euint8, post.guardHandle);
+    const clearVault = await fhevm.publicDecryptEuint(FhevmType.euint8, post.vaultHandle);
+    const clearDecoy = await fhevm.publicDecryptEuint(FhevmType.euint8, post.decoyHandle);
+    expect(Number(clearGuard)).to.be.within(0, 15);
+    expect(Number(clearVault)).to.be.within(0, 15);
+    expect(clearDecoy).to.not.equal(clearVault);
+  });
+
+  it("enforces owner-only mintPlain and 24-hour faucet cooldown (C4)", async function () {
+    const { architect, crew, credit } = await deployFixture();
+    await expect(credit.connect(crew).mintPlain(crew.address, 500_000_000n)).to.be.revertedWithCustomError(
+      credit,
+      "Unauthorized"
+    );
+    await expect(credit.connect(architect).claimFaucet()).to.be.revertedWithCustomError(
+      credit,
+      "FaucetCooldownActive"
+    );
   });
 });

@@ -1,5 +1,7 @@
 export const SYPHON_CREDIT_ABI = [
   "error ERC7984UnauthorizedSpender(address holder,address spender)",
+  "error Unauthorized()",
+  "error FaucetCooldownActive(uint256 nextClaimAt)",
   "function name() view returns (string)",
   "function symbol() view returns (string)",
   "function FAUCET_AMOUNT() view returns (uint64)",
@@ -11,6 +13,7 @@ export const SYPHON_CREDIT_ABI = [
 ] as const;
 
 export const SYPHON_VAULT_ABI = [
+  "error Unauthorized()",
   "error InvalidVault()",
   "error NotArchitect()",
   "error InvalidSession()",
@@ -19,6 +22,7 @@ export const SYPHON_VAULT_ABI = [
   "error NoIntelRemaining()",
   "error InvalidCoordinate()",
   "error InvalidEntryFee()",
+  "error InvalidCodename()",
   "function topUpVault(uint256 vaultId,bytes32 encAmount,bytes proof)",
   "function deactivateVault(uint256 vaultId)",
   "function getVaultCount() view returns (uint256)",
@@ -31,9 +35,10 @@ export const SYPHON_VAULT_ABI = [
   "function reconSignalPing(uint256 sessionId, uint8 quadrant) external",
   "function reconThermalScan(uint256 sessionId, bool isRow, uint8 lineIndex) external",
   "function executeBreach(uint256 sessionId, bytes32 encTargetPos, bytes32 encTool, bytes inputProof) external",
-  "function getVaultInfo(uint256 vaultId) view returns (address architect, string codename, uint8 tier, uint64 entryFee, bool isSyndicate, bool active, uint32 totalAttempts, uint32 totalBreaches, bytes32 bountyHandle)",
   "function getSessionInfo(uint256 sessionId) view returns (uint256 vaultId, address crew, uint8 intelRemaining, bool resolved, bytes32 lastPingHandle, bytes32 lastThermalHandle, bytes32 outcomeHandle, bytes32 payoutHandle)",
+  "function getSessionFairnessHandles(uint256 sessionId) view returns (bool isSyndicate, bool resolved, bytes32 fundedHandle, bytes32 guardHandle, bytes32 vaultHandle, bytes32 decoyHandle, bytes32 laser1Handle, bytes32 laser2Handle)",
   "event VaultCreated(uint256 indexed vaultId, address indexed architect, string codename, uint8 tier, uint64 entryFee, bool isSyndicate)",
+  "event VaultDeactivated(uint256 indexed vaultId, address indexed architect)",
   "event HeistStarted(uint256 indexed sessionId, uint256 indexed vaultId, address indexed crew)",
   "event ReconSignalPing(uint256 indexed sessionId, address indexed crew, uint8 quadrant, bytes32 encryptedClueHandle)",
   "event ReconThermalScan(uint256 indexed sessionId, address indexed crew, bool isRow, uint8 lineIndex, bytes32 encryptedCountHandle)",
