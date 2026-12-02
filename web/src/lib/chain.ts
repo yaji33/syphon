@@ -76,6 +76,9 @@ export async function ensureVaultOperator(credit: Contract, vaultAddress: string
 
 const errors = new Interface([...SYPHON_VAULT_ABI, ...SYPHON_CREDIT_ABI]);
 const messages: Record<string, string> = {
+  Unauthorized: "Only the contract owner can perform this action.",
+  FaucetCooldownActive: "Faucet cooldown active. You can claim +1,000 cSYP once every 24 hours.",
+  InvalidCodename: "Shrine codename must be 1 to 32 characters.",
   InvalidVault: "This vault is unavailable. Refresh the vault list.",
   NotArchitect: "Only the vault Architect can change its bounty or close it.",
   InvalidSession: "This heist session does not exist.",

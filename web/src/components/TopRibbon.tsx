@@ -225,8 +225,14 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
             <span className="font-pixel text-[14px] font-medium text-[#2b231d] truncate">
               {vaultLabel}
             </span>
-            <span className="font-mono text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-[#e5d8ba] text-[#4a3e31] shrink-0">
-              FHEVM
+            <span
+              className={`font-mono text-[9.5px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${
+                networkMode === "sepolia"
+                  ? "bg-[#d8eedf] text-[#1b573d]"
+                  : "bg-[#f2dfb0] text-[#6b4d12]"
+              }`}
+            >
+              {networkMode === "sepolia" ? "Sepolia FHEVM" : "Simulated"}
             </span>
           </div>
           <p className="font-body text-[12px] text-[#594b3e] mt-1 leading-snug">{objectiveText}</p>

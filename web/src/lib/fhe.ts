@@ -1,5 +1,6 @@
 import type { Eip1193Provider, Signer } from "ethers";
 import type { FhevmInstance } from "@zama-fhe/relayer-sdk/web";
+import deployments from "../contracts/deployments.json";
 
 let cachedInstance: Promise<FhevmInstance> | undefined;
 let cachedWallet: Eip1193Provider | undefined;
@@ -74,15 +75,21 @@ interface CachedDecryptAuth {
 
 const decryptAuthCache = new Map<string, CachedDecryptAuth>();
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export async function userDecryptHandles(
   requests: { handle: string; contractAddress: string }[],
   signer: Signer
 ): Promise<Record<string, bigint | boolean>> {
   const instance = await getFheInstance();
   const userAddress = await signer.getAddress();
-  const contractAddresses = Array.from(new Set(requests.map((r) => r.contractAddress))).sort((a, b) =>
-    a.toLowerCase().localeCompare(b.toLowerCase())
-  );
+
+  // Single EIP-712 authorization covering both SyphonCredit and SyphonVault (H4: 1 signature per 24h session!)
+  const baseContracts = [deployments.creditAddress, deployments.vaultAddress].filter(Boolean);
+  const contractAddresses = Array.from(
+    new Set([...baseContracts, ...requests.map((r) => r.contractAddress)])
+  ).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+
   const cacheKey = `${userAddress.toLowerCase()}:${contractAddresses.map((a) => a.toLowerCase()).join(",")}`;
   const nowSec = Math.floor(Date.now() / 1000);
 
@@ -112,22 +119,34 @@ export async function userDecryptHandles(
     decryptAuthCache.set(cacheKey, auth);
   }
 
-  let results: Record<string, unknown>;
-  try {
-    results = await instance.userDecrypt(
-      requests,
-      auth.keypair.privateKey,
-      auth.keypair.publicKey,
-      auth.signature,
-      auth.contractAddresses,
-      userAddress,
-      auth.startTimestamp,
-      auth.durationDays
-    );
-  } catch (err) {
-    // Clear cached signature on relayer rejection so next attempt re-signs cleanly
+  // C2: Retry with backoff while the Sepolia coprocessor finalizes ciphertext & ACL propagation
+  let results: Record<string, unknown> | null = null;
+  let lastError: unknown = null;
+  const MAX_ATTEMPTS = 7;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    try {
+      results = await instance.userDecrypt(
+        requests,
+        auth.keypair.privateKey,
+        auth.keypair.publicKey,
+        auth.signature,
+        auth.contractAddresses,
+        userAddress,
+        auth.startTimestamp,
+        auth.durationDays
+      );
+      break;
+    } catch (err) {
+      lastError = err;
+      if (attempt < MAX_ATTEMPTS - 1) {
+        await sleep(2200);
+      }
+    }
+  }
+
+  if (!results) {
     decryptAuthCache.delete(cacheKey);
-    throw err;
+    throw lastError ?? new Error("Relayer decryption timed out. Please retry.");
   }
 
   const out: Record<string, bigint | boolean> = {};
@@ -139,6 +158,31 @@ export async function userDecryptHandles(
     out[req.handle] = val;
   }
   return out;
+}
+
+export async function publicDecryptHandles(
+  handles: string[]
+): Promise<Record<string, bigint | boolean>> {
+  const instance = await getFheInstance();
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      const res = await instance.publicDecrypt(handles);
+      const raw = (res as { clearValues?: Record<string, unknown> }).clearValues ?? (res as unknown as Record<string, unknown>);
+      const out: Record<string, bigint | boolean> = {};
+      for (const h of handles) {
+        const val = Object.entries(raw).find(([k]) => k.toLowerCase() === h.toLowerCase())?.[1];
+        if (typeof val === "bigint" || typeof val === "boolean") {
+          out[h] = val;
+        }
+      }
+      if (Object.keys(out).length === handles.length) return out;
+    } catch (err) {
+      lastError = err;
+    }
+    await sleep(2200);
+  }
+  throw lastError ?? new Error("Public fairness decryption is still propagating. Try again in a moment.");
 }
 
 export async function userDecryptHandle(

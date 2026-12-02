@@ -32,6 +32,7 @@ import {
   OUTCOME_META,
   OutcomeCode,
   VaultItem,
+  sectorLabel,
 } from "./types/game";
 import {
   createInitialSimVaults,
@@ -47,6 +48,7 @@ import {
   encryptBreachInputs,
   encryptTopUp,
   encryptVaultInputs,
+  publicDecryptHandles,
   userDecryptHandle,
   userDecryptHandles,
 } from "./lib/fhe";
@@ -115,6 +117,15 @@ export default function App() {
   // Interactive Woodland Lore & Guild Quests State
   const [openLoreId, setOpenLoreId] = useState<string | null>(null);
   const [scoutedAnyClue, setScoutedAnyClue] = useState(false);
+  const [verifyingFairness, setVerifyingFairness] = useState(false);
+  const [fairnessReveal, setFairnessReveal] = useState<{
+    guard: number;
+    vault?: number;
+    decoy?: number;
+    laser1?: number;
+    laser2?: number;
+    simulated: boolean;
+  } | null>(null);
   const requestEpochRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
   const simSnapshotRef = useRef<{
@@ -373,7 +384,8 @@ export default function App() {
   );
 
   const handleStartHeist = useCallback(async () => {
-    if (!selectedVault) return;
+    if (!selectedVault || busy) return;
+    setFairnessReveal(null);
     if (networkMode === "simulation") {
       if ((balance ?? 0) < selectedVault.entryFee) {
         pushToast("Insufficient cSYP — click +1K to mint from faucet.");
@@ -397,6 +409,11 @@ export default function App() {
       return;
     }
 
+    if ((balance ?? 0) < selectedVault.entryFee) {
+      pushToast(`Need ${selectedVault.entryFee} cSYP to start. Click +1K faucet first.`);
+      return;
+    }
+
     setBusy(true);
     try {
       const { vault, credit, signer } = await connectSepolia();
@@ -412,7 +429,10 @@ export default function App() {
           }
         })
         .find((p: any) => p && p.name === "HeistStarted");
-      const sessionId = startedLog ? Number(startedLog.args.sessionId) : 1;
+      if (!startedLog) {
+        throw new Error("HeistStarted event missing from Sepolia transaction receipt.");
+      }
+      const sessionId = Number(startedLog.args.sessionId);
       setSession({
         id: sessionId,
         vaultId: selectedVault.id,
@@ -430,7 +450,7 @@ export default function App() {
     } finally {
       setBusy(false);
     }
-  }, [selectedVault, networkMode, balance, pushCipherLog, pushToast]);
+  }, [selectedVault, networkMode, balance, busy, pushCipherLog, pushToast]);
 
   const handleRunSignalPing = useCallback(
     async (quadrant: number) => {
@@ -454,13 +474,16 @@ export default function App() {
         const { vault, signer } = await connectSepolia();
         await (await vault.reconSignalPing(BigInt(session.id), quadrant)).wait();
         const sInfo = await vault.getSessionInfo(BigInt(session.id));
+        const nextIntel = Number(sInfo.intelRemaining);
+        // C2: Sync intelRemaining from chain BEFORE async relayer decryption so UI never drifts
+        setSession((prev) => (prev ? { ...prev, intelRemaining: nextIntel } : null));
         const handle: string = sInfo.lastPingHandle;
         const detected = Boolean(await userDecryptHandle(handle, deployments.vaultAddress, signer));
         setSession((prev) =>
           prev
             ? {
                 ...prev,
-                intelRemaining: Number(sInfo.intelRemaining),
+                intelRemaining: nextIntel,
                 clues: [
                   ...prev.clues,
                   {
@@ -513,13 +536,16 @@ export default function App() {
         const { vault, signer } = await connectSepolia();
         await (await vault.reconThermalScan(BigInt(session.id), isRow, lineIndex)).wait();
         const sInfo = await vault.getSessionInfo(BigInt(session.id));
+        const nextIntel = Number(sInfo.intelRemaining);
+        // C2: Sync intelRemaining from chain BEFORE async relayer decryption
+        setSession((prev) => (prev ? { ...prev, intelRemaining: nextIntel } : null));
         const handle: string = sInfo.lastThermalHandle;
         const count = Number(await userDecryptHandle(handle, deployments.vaultAddress, signer));
         setSession((prev) =>
           prev
             ? {
                 ...prev,
-                intelRemaining: Number(sInfo.intelRemaining),
+                intelRemaining: nextIntel,
                 clues: [
                   ...prev.clues,
                   {
@@ -845,11 +871,55 @@ export default function App() {
     [vaults, networkMode, walletAddress, refreshSepoliaState, pushCipherLog, pushToast]
   );
 
-  const handleEnterReserve = useCallback((chosenMode: NetworkMode) => {
-    setNetworkMode(chosenMode);
-    setEntered(true);
-    sfx.playHeistStart();
-  }, []);
+  const handleVerifyFairness = useCallback(async () => {
+    if (!session || !session.resolved || !selectedVault || verifyingFairness) return;
+    if (networkMode === "simulation") {
+      setFairnessReveal({
+        guard: session._simGuardPos ?? 0,
+        vault: selectedVault._simSecret?.vaultPos,
+        decoy: selectedVault._simSecret?.decoyPos,
+        laser1: selectedVault._simSecret?.laser1Pos,
+        laser2: selectedVault._simSecret?.laser2Pos,
+        simulated: true,
+      });
+      return;
+    }
+
+    setVerifyingFairness(true);
+    try {
+      const { vault } = await connectSepolia();
+      const f = await vault.getSessionFairnessHandles(BigInt(session.id));
+      const handles: string[] = f.isSyndicate
+        ? [f.guardHandle, f.vaultHandle, f.decoyHandle, f.laser1Handle, f.laser2Handle]
+        : [f.guardHandle];
+      const clear = await publicDecryptHandles(handles);
+      setFairnessReveal({
+        guard: Number(clear[f.guardHandle]),
+        vault: f.isSyndicate ? Number(clear[f.vaultHandle]) : undefined,
+        decoy: f.isSyndicate ? Number(clear[f.decoyHandle]) : undefined,
+        laser1: f.isSyndicate ? Number(clear[f.laser1Handle]) : undefined,
+        laser2: f.isSyndicate ? Number(clear[f.laser2Handle]) : undefined,
+        simulated: false,
+      });
+      pushCipherLog("Fairness Reveal (guardPos)", f.guardHandle, "PUBLIC DECRYPT");
+    } catch (err) {
+      pushToast(chainErrorMessage(err));
+    } finally {
+      setVerifyingFairness(false);
+    }
+  }, [session, selectedVault, networkMode, verifyingFairness, pushCipherLog, pushToast]);
+
+  const handleEnterReserve = useCallback(
+    (chosenMode: NetworkMode) => {
+      setNetworkMode(chosenMode);
+      setEntered(true);
+      sfx.playHeistStart();
+      if (chosenMode === "sepolia") {
+        refreshSepoliaState();
+      }
+    },
+    [refreshSepoliaState]
+  );
 
   // PC Strategy Game Keyboard Shortcuts (Enter, 1-4, Esc, R, M, Space)
   useEffect(() => {
@@ -1202,15 +1272,61 @@ export default function App() {
               </button>
             </div>
           </div>
-          <div className="p-3.5 flex items-center justify-between gap-3">
-            <p className="text-xs text-[#4a3e31] leading-relaxed">{outcomeInfo.subtitle}</p>
-            <button
-              onClick={handleStartHeist}
-              className="shrink-0 indie-btn-amber px-3 py-1.5 font-pixel text-[11px] font-medium flex items-center gap-1.5 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Again
-            </button>
+          <div className="p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-[#4a3e31] leading-relaxed">{outcomeInfo.subtitle}</p>
+              <button
+                onClick={handleStartHeist}
+                className="shrink-0 indie-btn-amber px-3 py-1.5 font-pixel text-[11px] font-medium flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Again
+              </button>
+            </div>
+
+            {/* H2: Post-Round Verifiable Fairness Reveal */}
+            {!fairnessReveal ? (
+              <button
+                onClick={handleVerifyFairness}
+                disabled={verifyingFairness}
+                className="w-full py-1.5 px-2.5 rounded-md border border-[#2b231d]/40 bg-[#efe4ca] hover:bg-[#e6d7b5] font-mono text-[10.5px] font-semibold text-[#2b231d] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#2b7a57]" />
+                {verifyingFairness ? "Decrypting Onchain Randomness..." : "Verify Round Fairness"}
+              </button>
+            ) : (
+              <div className="p-2.5 rounded-md border border-[#2b231d]/35 bg-[#efe4ca]/85 space-y-1.5 text-[11px] font-mono text-[#2b231d]">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[#1b573d]">
+                    ✓ Verified {fairnessReveal.simulated ? "(Simulated)" : "via Zama KMS"}
+                  </span>
+                  {!fairnessReveal.simulated && deployments.vaultAddress && (
+                    <a
+                      href={`https://sepolia.etherscan.io/address/${deployments.vaultAddress}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline text-[#2b7a57] hover:text-[#1b573d]"
+                    >
+                      Etherscan ↗
+                    </a>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10.5px] text-[#4a3e31]">
+                  <span>Guard: {sectorLabel(fairnessReveal.guard)}</span>
+                  {fairnessReveal.vault !== undefined && (
+                    <span>Relic: {sectorLabel(fairnessReveal.vault)}</span>
+                  )}
+                  {fairnessReveal.decoy !== undefined && (
+                    <span>Mimic: {sectorLabel(fairnessReveal.decoy)}</span>
+                  )}
+                  {fairnessReveal.laser1 !== undefined && fairnessReveal.laser2 !== undefined && (
+                    <span>
+                      Wards: {sectorLabel(fairnessReveal.laser1)}, {sectorLabel(fairnessReveal.laser2)}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

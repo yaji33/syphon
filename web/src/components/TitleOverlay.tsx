@@ -21,13 +21,19 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({ onEnter }) => {
           </p>
         </div>
 
-        <div className="pt-1 flex justify-center">
+        <div className="pt-1 flex flex-col items-center gap-2.5">
           <button
-            onClick={() => onEnter("simulation")}
-            className="indie-btn-primary px-9 py-2.5 font-pixel text-base font-medium tracking-wide flex items-center justify-center gap-2 cursor-pointer"
+            onClick={() => onEnter("sepolia")}
+            className="indie-btn-primary w-full py-2.5 font-pixel text-base font-medium tracking-wide flex items-center justify-center gap-2 cursor-pointer"
           >
             <Play className="w-4 h-4 fill-current" />
-            Play
+            Play on Sepolia
+          </button>
+          <button
+            onClick={() => onEnter("simulation")}
+            className="text-xs font-body font-semibold text-[#6b5a47] hover:text-[#2b231d] underline underline-offset-4 cursor-pointer"
+          >
+            Practice Offline (Simulated)
           </button>
         </div>
       </div>
