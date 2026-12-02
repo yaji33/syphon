@@ -114,6 +114,7 @@ pnpm deploy:sepolia                # Deploy contracts to Ethereum Sepolia (requi
 ```
 
 ### Known Limitations & Mechanics Notes
+- **Player-Built Vault Persistence:** Syndicate vaults roll a fresh encrypted 4x4 layout on every `startHeist`, preventing cross-session brute-forcing. Player-built vaults retain their Architect's layout until closed (`deactivateVault`), meaning an Architect who notices a breach can close the vault to reclaim the remaining encrypted bounty and deploy a fresh layout.
 - **Laser-on-Vault Synergy:** On Syndicate rolls, a Ward/Laser can occasionally land on the same sector as the Relic (~12% of rolls), making that sector crackable specifically with the `Ward Disarmer` (EMP Jammer) tool.
 - **Desktop Viewport:** Syphon is designed for keyboard (`WASD` + `Shift`), scroll zoom, and wide woodland maps; mobile viewports (`< 900px`) display a desktop notice screen.
 - **Asset Hosting:** Sprite sheets are hosted privately on Cloudflare R2 and served through `/media/*` with same-origin & navigation checks (never committed to Git).

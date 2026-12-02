@@ -125,6 +125,7 @@ export default function App() {
     decoy?: number;
     laser1?: number;
     laser2?: number;
+    matches: boolean | null;
     simulated: boolean;
   } | null>(null);
   const requestEpochRef = useRef(0);
@@ -221,6 +222,9 @@ export default function App() {
     (direction: "prev" | "next") => {
       const activeVaults = vaults.filter((v) => v.active);
       if (activeVaults.length <= 1) return;
+      if (session && !session.resolved) {
+        if (!window.confirm("Abandon your active raid and switch shrines?")) return;
+      }
       const curIdx = Math.max(0, activeVaults.findIndex((v) => v.id === selectedVaultId));
       const nextIdx =
         direction === "next"
@@ -230,10 +234,11 @@ export default function App() {
       sfx.playClick();
       setSelectedVaultId(target.id);
       setSession(null);
+      setFairnessReveal(null);
       setSelectedSector(null);
       setCameraResetNonce((n) => n + 1);
     },
-    [vaults, selectedVaultId]
+    [vaults, selectedVaultId, session]
   );
 
   const selectedVault = useMemo(
@@ -307,6 +312,35 @@ export default function App() {
       const bal = await decryptCreditBalance(credit, signer);
       if (requestEpochRef.current !== epoch) return;
       setBalance(Number(bal / DECIMALS));
+
+      try {
+        const provider = vault.runner?.provider;
+        const latestBlock = provider ? await provider.getBlockNumber() : 0;
+        const fromBlock = Math.max(0, latestBlock - 50_000);
+        const logs = await vault.queryFilter(vault.filters.HeistStarted(null, null, addr), fromBlock, latestBlock);
+        if (logs.length > 0 && requestEpochRef.current === epoch) {
+          const lastLog = logs[logs.length - 1];
+          const parsed = vault.interface.parseLog(lastLog);
+          if (parsed) {
+            const lastSessionId = Number(parsed.args.sessionId);
+            const sInfo = await vault.getSessionInfo(BigInt(lastSessionId));
+            if (!sInfo.resolved && Number(sInfo.vaultId) > 0 && requestEpochRef.current === epoch) {
+              setSelectedVaultId(Number(sInfo.vaultId));
+              setSession({
+                id: lastSessionId,
+                vaultId: Number(sInfo.vaultId),
+                intelRemaining: Number(sInfo.intelRemaining),
+                resolved: false,
+                clues: [],
+              });
+              pushToast(`Resumed active Sepolia Heist #${lastSessionId}.`);
+              return;
+            }
+          }
+        }
+      } catch {
+      }
+
       pushToast(`Synced ${mapped.length} live Sepolia vault(s).`);
     } catch (err) {
       if (requestEpochRef.current === epoch) {
@@ -411,7 +445,11 @@ export default function App() {
       return;
     }
 
-    if ((balance ?? 0) < selectedVault.entryFee) {
+    if (balance === null) {
+      pushToast("Syncing encrypted Sepolia balance. Connect wallet first.");
+      return;
+    }
+    if (balance < selectedVault.entryFee) {
       pushToast(`Need ${selectedVault.entryFee} cSYP to start. Click +1K faucet first.`);
       return;
     }
@@ -687,6 +725,7 @@ export default function App() {
               payoutHandle: sInfo.payoutHandle,
               breachedSector: selectedSector,
               breachedTool: selectedTool,
+              breachTxHash: breachTx.hash,
             }
           : null
       );
@@ -879,15 +918,43 @@ export default function App() {
     [vaults, networkMode, walletAddress, refreshSepoliaState, pushCipherLog, pushToast]
   );
 
+  const computeExpectedOutcome = (
+    target: number,
+    tool: BreachTool,
+    guard: number,
+    vaultPos: number,
+    decoyPos: number,
+    laser1Pos: number,
+    laser2Pos: number
+  ): OutcomeCode => {
+    let expected: OutcomeCode = 5;
+    if (target === decoyPos) expected = tool === 3 ? 4 : 3;
+    if (target === vaultPos) expected = 6;
+    if ((target === laser1Pos || target === laser2Pos) && tool !== 1) expected = 2;
+    if (target === guard && tool !== 2) expected = 1;
+    return expected;
+  };
+
   const handleVerifyFairness = useCallback(async () => {
     if (!session || !session.resolved || !selectedVault || verifyingFairness) return;
+    const target = session.breachedSector;
+    const tool = session.breachedTool;
+
     if (networkMode === "simulation") {
+      const guard = session._simGuardPos ?? 0;
+      const sec = selectedVault._simSecret;
+      const matches =
+        sec && target !== undefined && tool !== undefined && session.outcomeCode !== undefined
+          ? computeExpectedOutcome(target, tool, guard, sec.vaultPos, sec.decoyPos, sec.laser1Pos, sec.laser2Pos) ===
+            session.outcomeCode
+          : null;
       setFairnessReveal({
-        guard: session._simGuardPos ?? 0,
-        vault: selectedVault._simSecret?.vaultPos,
-        decoy: selectedVault._simSecret?.decoyPos,
-        laser1: selectedVault._simSecret?.laser1Pos,
-        laser2: selectedVault._simSecret?.laser2Pos,
+        guard,
+        vault: sec?.vaultPos,
+        decoy: sec?.decoyPos,
+        laser1: sec?.laser1Pos,
+        laser2: sec?.laser2Pos,
+        matches,
         simulated: true,
       });
       return;
@@ -901,15 +968,33 @@ export default function App() {
         ? [f.guardHandle, f.vaultHandle, f.decoyHandle, f.laser1Handle, f.laser2Handle]
         : [f.guardHandle];
       const clear = await publicDecryptHandles(handles);
+      const guard = Number(clear[f.guardHandle]);
+      const vPos = f.isSyndicate ? Number(clear[f.vaultHandle]) : undefined;
+      const dPos = f.isSyndicate ? Number(clear[f.decoyHandle]) : undefined;
+      const l1Pos = f.isSyndicate ? Number(clear[f.laser1Handle]) : undefined;
+      const l2Pos = f.isSyndicate ? Number(clear[f.laser2Handle]) : undefined;
+      const matches =
+        f.isSyndicate &&
+        vPos !== undefined &&
+        dPos !== undefined &&
+        l1Pos !== undefined &&
+        l2Pos !== undefined &&
+        target !== undefined &&
+        tool !== undefined &&
+        session.outcomeCode !== undefined
+          ? computeExpectedOutcome(target, tool, guard, vPos, dPos, l1Pos, l2Pos) === session.outcomeCode
+          : null;
+
       setFairnessReveal({
-        guard: Number(clear[f.guardHandle]),
-        vault: f.isSyndicate ? Number(clear[f.vaultHandle]) : undefined,
-        decoy: f.isSyndicate ? Number(clear[f.decoyHandle]) : undefined,
-        laser1: f.isSyndicate ? Number(clear[f.laser1Handle]) : undefined,
-        laser2: f.isSyndicate ? Number(clear[f.laser2Handle]) : undefined,
+        guard,
+        vault: vPos,
+        decoy: dPos,
+        laser1: l1Pos,
+        laser2: l2Pos,
+        matches,
         simulated: false,
       });
-      pushCipherLog("Fairness Reveal (guardPos)", f.guardHandle, "PUBLIC DECRYPT");
+      pushCipherLog("Fairness Reveal (guardPos)", f.guardHandle, "PUBLIC DECRYPT", session.breachTxHash);
     } catch (err) {
       pushToast(chainErrorMessage(err));
     } finally {
@@ -923,10 +1008,17 @@ export default function App() {
       setEntered(true);
       sfx.playHeistStart();
       if (chosenMode === "sepolia") {
+        simSnapshotRef.current = {
+          vaults,
+          balance: balance ?? 1000,
+          selectedVaultId,
+        };
+        setBalance(null);
+        setVaults([]);
         refreshSepoliaState();
       }
     },
-    [refreshSepoliaState]
+    [refreshSepoliaState, vaults, balance, selectedVaultId]
   );
 
   // PC Strategy Game Keyboard Shortcuts (Enter, 1-4, Esc, R, M, Space)
@@ -1151,13 +1243,14 @@ export default function App() {
             setSession(null);
             setSelectedSector(null);
             if (m === "sepolia") {
-              // Snapshot simulation progress so returning to Sim doesn't wipe balance/vaults
               simSnapshotRef.current = {
                 vaults,
                 balance: balance ?? 1000,
                 selectedVaultId,
               };
               setNetworkMode("sepolia");
+              setBalance(null);
+              setVaults([]);
               refreshSepoliaState();
             } else {
               setNetworkMode("simulation");
@@ -1205,8 +1298,13 @@ export default function App() {
           vaults={vaults}
           selectedVaultId={selectedVaultId}
           onSelectVault={(id) => {
+            if (id === selectedVaultId) return;
+            if (session && !session.resolved) {
+              if (!window.confirm("Abandon your active raid and switch shrines?")) return;
+            }
             setSelectedVaultId(id);
             setSession(null);
+            setFairnessReveal(null);
             setSelectedSector(null);
           }}
           onRefreshVaults={refreshSepoliaState}
@@ -1304,18 +1402,30 @@ export default function App() {
               </button>
             ) : (
               <div className="p-2.5 rounded-md border border-[#2b231d]/35 bg-[#efe4ca]/85 space-y-1.5 text-[11px] font-mono text-[#2b231d]">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[#1b573d]">
-                    ✓ Verified {fairnessReveal.simulated ? "(Simulated)" : "via Zama KMS"}
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`font-semibold ${
+                      fairnessReveal.matches === false ? "text-[#b5382c]" : "text-[#1b573d]"
+                    }`}
+                  >
+                    {fairnessReveal.matches === true
+                      ? `✓ Outcome matches${fairnessReveal.simulated ? " (Simulated)" : ""}`
+                      : fairnessReveal.matches === false
+                      ? "✗ Outcome mismatch"
+                      : "✓ Guard verified (layout reveals on close)"}
                   </span>
-                  {!fairnessReveal.simulated && deployments.vaultAddress && (
+                  {!fairnessReveal.simulated && (session.breachTxHash || deployments.vaultAddress) && (
                     <a
-                      href={`https://sepolia.etherscan.io/address/${deployments.vaultAddress}`}
+                      href={
+                        session.breachTxHash
+                          ? `https://sepolia.etherscan.io/tx/${session.breachTxHash}`
+                          : `https://sepolia.etherscan.io/address/${deployments.vaultAddress}`
+                      }
                       target="_blank"
                       rel="noreferrer"
-                      className="underline text-[#2b7a57] hover:text-[#1b573d]"
+                      className="underline text-[#2b7a57] hover:text-[#1b573d] shrink-0"
                     >
-                      Etherscan ↗
+                      {session.breachTxHash ? "Breach Tx ↗" : "Etherscan ↗"}
                     </a>
                   )}
                 </div>

@@ -114,7 +114,7 @@ export interface ActiveSession {
   payoutHandle?: string;
   breachedSector?: number;
   breachedTool?: BreachTool;
-  /** Simulation-only encrypted guard pos */
+  breachTxHash?: string;
   _simGuardPos?: number;
 }
 

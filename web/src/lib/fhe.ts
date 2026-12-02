@@ -119,7 +119,6 @@ export async function userDecryptHandles(
     decryptAuthCache.set(cacheKey, auth);
   }
 
-  // C2: Retry with backoff while the Sepolia coprocessor finalizes ciphertext & ACL propagation
   let results: Record<string, unknown> | null = null;
   let lastError: unknown = null;
   const MAX_ATTEMPTS = 7;
@@ -138,6 +137,10 @@ export async function userDecryptHandles(
       break;
     } catch (err) {
       lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/rejected|denied|4001|invalid signature|unauthorized|not authorized/i.test(msg)) {
+        break;
+      }
       if (attempt < MAX_ATTEMPTS - 1) {
         await sleep(2200);
       }
