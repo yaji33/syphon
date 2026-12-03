@@ -85,7 +85,7 @@ syphon/
 | Onchain State | Type | Access Control & Lifecycle |
 | --- | --- | --- |
 | **Syndicate Session Layout** (`vaultPos`, `decoyPos`, `laser1Pos`, `laser2Pos`) | `euint8` | Rolled fresh via `FHE.randEuint8(16)` on every `startHeist` with homomorphic anti-collision (`decoyPos != vaultPos`). Contract-only during play; revealed via `FHE.makePubliclyDecryptable` after `executeBreach` for fairness checks. |
-| **Player-Built Vault Layout** | `euint8` | Encrypted client-side via `FHE.fromExternal`. Visible only to the contract and the Architect while active; revealed publicly when the Architect closes the vault (`deactivateVault`). |
+| **Player-Built Vault Layout** | `euint8` | Encrypted client-side via `FHE.fromExternal`. Visible only to the contract and the Architect while active; revealed publicly when closed (`deactivateVault`). Player shrines keep a fixed layout until closed, so architects should close and redeploy after a crack; Syndicate shrines re-roll every session. |
 | **Patrolling Sentinel (`guardPos`)** | `euint8` | Rolled fresh via `FHE.randEuint8(16)` on every `startHeist`. Contract-only during play; revealed publicly after `executeBreach`. |
 | **Recon Clues** (`lastPingResult`, `lastThermalResult`) | `ebool` / `euint8` | Granted strictly to `msg.sender` via `FHE.allow` and gated on encrypted `s.funded` so unfunded sessions cannot probe layouts. |
 | **Breach Inputs** (`target`, `tool`) | `externalEuint8` | Encrypted client-side with ZK input proofs; resolved branchlessly via `FHE.select`. |

@@ -126,6 +126,7 @@ export default function App() {
     laser1?: number;
     laser2?: number;
     matches: boolean | null;
+    note?: string;
     simulated: boolean;
   } | null>(null);
   const requestEpochRef = useRef(0);
@@ -314,28 +315,26 @@ export default function App() {
       setBalance(Number(bal / DECIMALS));
 
       try {
-        const provider = vault.runner?.provider;
-        const latestBlock = provider ? await provider.getBlockNumber() : 0;
-        const fromBlock = Math.max(0, latestBlock - 50_000);
-        const logs = await vault.queryFilter(vault.filters.HeistStarted(null, null, addr), fromBlock, latestBlock);
-        if (logs.length > 0 && requestEpochRef.current === epoch) {
-          const lastLog = logs[logs.length - 1];
-          const parsed = vault.interface.parseLog(lastLog);
-          if (parsed) {
-            const lastSessionId = Number(parsed.args.sessionId);
-            const sInfo = await vault.getSessionInfo(BigInt(lastSessionId));
-            if (!sInfo.resolved && Number(sInfo.vaultId) > 0 && requestEpochRef.current === epoch) {
-              setSelectedVaultId(Number(sInfo.vaultId));
-              setSession({
-                id: lastSessionId,
-                vaultId: Number(sInfo.vaultId),
-                intelRemaining: Number(sInfo.intelRemaining),
-                resolved: false,
-                clues: [],
-              });
-              pushToast(`Resumed active Sepolia Heist #${lastSessionId}.`);
-              return;
-            }
+        const nextId = Number(await vault.nextSessionId());
+        const floor = Math.max(1, nextId - 64);
+        for (let sid = nextId - 1; sid >= floor; sid--) {
+          if (requestEpochRef.current !== epoch) return;
+          const sInfo = await vault.getSessionInfo(BigInt(sid));
+          if (
+            !sInfo.resolved &&
+            Number(sInfo.vaultId) > 0 &&
+            String(sInfo.crew).toLowerCase() === addr.toLowerCase()
+          ) {
+            setSelectedVaultId(Number(sInfo.vaultId));
+            setSession({
+              id: sid,
+              vaultId: Number(sInfo.vaultId),
+              intelRemaining: Number(sInfo.intelRemaining),
+              resolved: false,
+              clues: [],
+            });
+            pushToast(`Resumed active Sepolia Heist #${sid}.`);
+            return;
           }
         }
       } catch {
@@ -381,17 +380,17 @@ export default function App() {
       const { credit, signer } = await connectSepolia();
       const addr = await signer.getAddress();
       setWalletAddress(addr);
-      try {
+      const lastClaim = Number(await credit.lastFaucetClaim(addr));
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (lastClaim > 0 && nowSec < lastClaim + 86400) {
+        pushToast("Already claimed today. Syncing your cSYP balance...");
+      } else {
         const mintTx = await credit.claimFaucet();
         await mintTx.wait();
         pushToast("Minted +1,000 cSYP! Syncing encrypted balance...");
         await ensureVaultOperator(credit, deployments.vaultAddress, signer);
         const handle = await credit.confidentialBalanceOf(addr);
         pushCipherLog("cSYP Faucet Mint", handle, "PRIVATE (FHE.allow)", mintTx.hash);
-      } catch (mintErr) {
-        const msg = chainErrorMessage(mintErr);
-        if (!msg.includes("cooldown")) throw mintErr;
-        pushToast("Already claimed today. Syncing your cSYP balance...");
       }
       const clear = await decryptCreditBalance(credit, signer);
       setBalance(Number(clear / DECIMALS));
@@ -971,7 +970,7 @@ export default function App() {
 
     setVerifyingFairness(true);
     try {
-      const { vault } = await connectSepolia();
+      const { vault, signer } = await connectSepolia();
       const f = await vault.getSessionFairnessHandles(BigInt(session.id));
       const handles: string[] = f.isSyndicate
         ? [f.guardHandle, f.vaultHandle, f.decoyHandle, f.laser1Handle, f.laser2Handle]
@@ -982,7 +981,13 @@ export default function App() {
       const dPos = f.isSyndicate ? Number(clear[f.decoyHandle]) : undefined;
       const l1Pos = f.isSyndicate ? Number(clear[f.laser1Handle]) : undefined;
       const l2Pos = f.isSyndicate ? Number(clear[f.laser2Handle]) : undefined;
-      const matches =
+
+      let matches: boolean | null = null;
+      let note: string | undefined;
+      if (session.outcomeCode === 0) {
+        matches = true;
+        note = "✓ Shrine closed before breach (stake refunded)";
+      } else if (
         f.isSyndicate &&
         vPos !== undefined &&
         dPos !== undefined &&
@@ -991,8 +996,17 @@ export default function App() {
         target !== undefined &&
         tool !== undefined &&
         session.outcomeCode !== undefined
-          ? computeExpectedOutcome(target, tool, guard, vPos, dPos, l1Pos, l2Pos) === session.outcomeCode
-          : null;
+      ) {
+        const expected = computeExpectedOutcome(target, tool, guard, vPos, dPos, l1Pos, l2Pos);
+        matches = expected === session.outcomeCode;
+        if (!matches && session.outcomeCode === 5) {
+          const funded = Boolean(await userDecryptHandle(f.fundedHandle, deployments.vaultAddress, signer));
+          if (!funded) {
+            matches = true;
+            note = "✓ Unfunded session settled as Empty";
+          }
+        }
+      }
 
       setFairnessReveal({
         guard,
@@ -1001,6 +1015,7 @@ export default function App() {
         laser1: l1Pos,
         laser2: l2Pos,
         matches,
+        note,
         simulated: false,
       });
       pushCipherLog("Fairness Reveal (guardPos)", f.guardHandle, "PUBLIC DECRYPT", session.breachTxHash);
@@ -1445,7 +1460,9 @@ export default function App() {
                       fairnessReveal.matches === false ? "text-[#b5382c]" : "text-[#1b573d]"
                     }`}
                   >
-                    {fairnessReveal.matches === true
+                    {fairnessReveal.note
+                      ? fairnessReveal.note
+                      : fairnessReveal.matches === true
                       ? `✓ Outcome matches${fairnessReveal.simulated ? " (Simulated)" : ""}`
                       : fairnessReveal.matches === false
                       ? "✗ Outcome mismatch"

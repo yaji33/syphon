@@ -5,6 +5,7 @@ export const SYPHON_CREDIT_ABI = [
   "function name() view returns (string)",
   "function symbol() view returns (string)",
   "function FAUCET_AMOUNT() view returns (uint64)",
+  "function lastFaucetClaim(address) view returns (uint256)",
   "function claimFaucet() external",
   "function setOperator(address operator, uint48 until) external",
   "function isOperator(address holder, address spender) view returns (bool)",
