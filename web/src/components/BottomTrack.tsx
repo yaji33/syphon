@@ -1,5 +1,5 @@
 import React from "react";
-import { Map, Radar, Users, Hammer, ScrollText, Play, Zap, Compass } from "lucide-react";
+import { Map, Radar, Users, Hammer, ScrollText, Play, Zap, Compass, Loader2 } from "lucide-react";
 import {
   ActiveSession,
   AppMode,
@@ -110,15 +110,18 @@ export const BottomTrack: React.FC<BottomTrackProps> = ({
         </button>
       </div>
 
-      {/* Primary Action CTA (height-matched to dock) */}
       {mode === "crew" && (!session || session.resolved) && vault && (
         <button
           onClick={onStartHeist}
           disabled={busy}
-          className="indie-btn-amber h-[52px] px-5 rounded-[10px] font-pixel text-[13px] font-medium flex items-center gap-2 disabled:opacity-45 cursor-pointer whitespace-nowrap"
+          className={`h-[52px] px-5 rounded-[10px] font-pixel text-[13px] font-medium flex items-center gap-2 whitespace-nowrap ${
+            busy
+              ? "bg-[#2b231d] text-[#f5eedc] border-[2.5px] border-[#2b231d] shadow-[0_4px_0_#1a1410] cursor-wait"
+              : "indie-btn-amber cursor-pointer"
+          }`}
         >
-          <Play className="w-4 h-4 fill-current" />
-          {busy ? "Scouting..." : `Raid · ${vault.entryFee} cSYP`}
+          {busy ? <Loader2 className="w-4 h-4 animate-spin text-[#ffd866]" /> : <Play className="w-4 h-4 fill-current" />}
+          {busy ? "Starting Raid..." : `Raid · ${vault.entryFee} cSYP`}
         </button>
       )}
 
@@ -126,11 +129,15 @@ export const BottomTrack: React.FC<BottomTrackProps> = ({
         <button
           onClick={onExecuteBreach}
           disabled={selectedSector === null || busy}
-          className={`h-[52px] px-5 rounded-[10px] font-pixel text-[13px] font-medium flex items-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-45 ${
-            selectedSector !== null ? "indie-btn-primary" : "indie-btn"
+          className={`h-[52px] px-5 rounded-[10px] font-pixel text-[13px] font-medium flex items-center gap-2 whitespace-nowrap ${
+            busy
+              ? "bg-[#2b231d] text-[#f5eedc] border-[2.5px] border-[#2b231d] shadow-[0_4px_0_#1a1410] cursor-wait"
+              : selectedSector !== null
+              ? "indie-btn-primary cursor-pointer"
+              : "indie-btn opacity-65 cursor-not-allowed"
           }`}
         >
-          <Zap className="w-4 h-4" />
+          {busy ? <Loader2 className="w-4 h-4 animate-spin text-[#72f2c2]" /> : <Zap className="w-4 h-4" />}
           {busy
             ? "Resolving FHE..."
             : selectedSector !== null

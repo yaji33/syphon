@@ -2767,7 +2767,6 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
         }
       }
 
-      // 3. Organic Runic Footprints under Buildings (NO rigid spreadsheet rectangles!)
       for (const pl of plots) {
         const pos = pl.pos;
         const row = Math.floor(pos / 4);
@@ -2790,56 +2789,164 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
 
         const isSel = mode === "crew" && selectedSector === pos;
         const isHov = hoveredSector === pos || nearbySectorRef.current === pos;
+        const isBreaching = breachingSector === pos;
 
-        let fill: string | null = null;
-        let stroke: string | null = null;
+        let auraRgb: string | null = null;
+        let ringColor: string | null = null;
+        let innerDashColor: string | null = null;
+        let moteColor: string | null = null;
+        let pulseSpeed = 2.6;
+        let isMuted = false;
 
         if (qStatus === "hit") {
-          fill = "rgba(76, 194, 163, 0.36)";
-          stroke = "#247d64";
+          auraRgb = "58, 224, 162";
+          ringColor = "#58e6ad";
+          innerDashColor = "#d6ffec";
+          moteColor = "#8ef7cc";
         } else if (qStatus === "miss") {
-          fill = "rgba(43, 35, 29, 0.22)";
+          isMuted = true;
         }
         if (heat > 0) {
-          fill = heat >= 2 ? "rgba(217, 91, 67, 0.38)" : "rgba(229, 150, 66, 0.36)";
-          stroke = "#b5422c";
+          auraRgb = heat >= 2 ? "238, 86, 66" : "242, 152, 62";
+          ringColor = heat >= 2 ? "#ff6b57" : "#f5aa4c";
+          innerDashColor = heat >= 2 ? "#ffd5cc" : "#ffe6bf";
+          moteColor = heat >= 2 ? "#ff8a75" : "#ffd080";
+          pulseSpeed = heat >= 2 ? 4.4 : 3.2;
+          isMuted = false;
         }
         if (architectTag === "vault") {
-          fill = "rgba(76, 194, 163, 0.44)";
-          stroke = "#1f7a61";
+          auraRgb = "58, 224, 162";
+          ringColor = "#4ce0a5";
+          innerDashColor = "#d6ffec";
+          isMuted = false;
         } else if (architectTag === "decoy") {
-          fill = "rgba(235, 180, 76, 0.44)";
-          stroke = "#b58221";
+          auraRgb = "242, 193, 78";
+          ringColor = "#f2c14e";
+          innerDashColor = "#fff3c4";
+          isMuted = false;
         } else if (architectTag === "laser") {
-          fill = "rgba(217, 91, 67, 0.44)";
-          stroke = "#a83823";
+          auraRgb = "238, 86, 66";
+          ringColor = "#ff6b57";
+          innerDashColor = "#ffd5cc";
+          isMuted = false;
         }
         if (inHoverQuad) {
-          fill = "rgba(88, 212, 180, 0.42)";
-          stroke = "#1f7a61";
+          auraRgb = "72, 232, 178";
+          ringColor = "#6ef0be";
+          innerDashColor = "#e4fff4";
+          pulseSpeed = 4.2;
+          isMuted = false;
         }
         if (inHoverLn) {
-          fill = "rgba(229, 115, 85, 0.42)";
-          stroke = "#b5422c";
+          auraRgb = "245, 112, 82";
+          ringColor = "#ff7d61";
+          innerDashColor = "#ffe0d6";
+          pulseSpeed = 4.2;
+          isMuted = false;
         }
-        if (isSel) {
-          fill = "rgba(255, 246, 214, 0.28)";
-        } else if (isHov && !fill) {
-          fill = "rgba(255, 248, 224, 0.18)";
+        if (isSel && !isBreaching) {
+          if (!auraRgb) auraRgb = "255, 220, 112";
+          ringColor = "#ffd866";
+          innerDashColor = "#fff9e0";
+          pulseSpeed = 3.8;
+          isMuted = false;
         }
 
-        if (fill || stroke) {
+        const rx = pl.yardRx * 0.9;
+        const ry = pl.yardRy * 0.72;
+        const cyGround = pl.footY - 22;
+
+        if (isMuted) {
+          ctx.save();
           ctx.beginPath();
-          ctx.ellipse(pl.cx, pl.footY - 24, pl.yardRx * 0.86, pl.yardRy * 0.72, 0, 0, Math.PI * 2);
-          if (fill) {
-            ctx.fillStyle = fill;
-            ctx.fill();
-          }
-          if (stroke) {
-            ctx.strokeStyle = stroke;
-            ctx.lineWidth = isSel ? 5 : 3.5;
+          ctx.ellipse(pl.cx, cyGround, rx * 0.86, ry * 0.86, 0, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(35, 28, 23, 0.14)";
+          ctx.fill();
+          ctx.setLineDash([8, 8]);
+          ctx.strokeStyle = "rgba(43, 35, 29, 0.32)";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
+        } else if (auraRgb && ringColor) {
+          const pulse = 0.5 + 0.5 * Math.sin(t * pulseSpeed + pos * 0.9);
+          const scalePulse = 1 + pulse * 0.035;
+
+          ctx.save();
+          ctx.translate(pl.cx, cyGround);
+          ctx.scale(1, ry / rx);
+
+          const grad = ctx.createRadialGradient(0, 0, rx * 0.15, 0, 0, rx * 1.12);
+          grad.addColorStop(0, `rgba(${auraRgb}, ${(0.24 + pulse * 0.1).toFixed(2)})`);
+          grad.addColorStop(0.72, `rgba(${auraRgb}, ${(0.12 + pulse * 0.06).toFixed(2)})`);
+          grad.addColorStop(1, `rgba(${auraRgb}, 0)`);
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, 0, rx * 1.12, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(0, 0, rx * scalePulse, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(43, 35, 29, 0.72)";
+          ctx.lineWidth = isSel ? 7.5 : 6;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(0, 0, rx * scalePulse, 0, Math.PI * 2);
+          ctx.strokeStyle = ringColor;
+          ctx.lineWidth = isSel ? 4 : 3;
+          ctx.stroke();
+
+          if (innerDashColor) {
+            ctx.save();
+            ctx.rotate(t * (heat > 0 ? -0.65 : 0.45) + pos);
+            ctx.setLineDash([12, 10]);
+            ctx.beginPath();
+            ctx.arc(0, 0, rx * 0.84, 0, Math.PI * 2);
+            ctx.strokeStyle = innerDashColor;
+            ctx.globalAlpha = 0.72;
+            ctx.lineWidth = 2.2;
             ctx.stroke();
+            ctx.restore();
           }
+
+          if (isSel) {
+            for (let k = 0; k < 4; k++) {
+              const ang = (k * Math.PI) / 2 + Math.PI / 4;
+              const d = rx * (1.07 - pulse * 0.05);
+              ctx.save();
+              ctx.rotate(ang);
+              ctx.fillStyle = "#2b231d";
+              ctx.fillRect(d - 5, -5, 10, 10);
+              ctx.fillStyle = "#ffd866";
+              ctx.fillRect(d - 3, -3, 6, 6);
+              ctx.restore();
+            }
+          }
+
+          ctx.restore();
+
+          if (moteColor && !isBreaching) {
+            for (let m = 0; m < 3; m++) {
+              const prog = (t * 0.45 + m * 0.33 + pos * 0.17) % 1;
+              const ang = pos * 1.7 + m * 2.1 + prog * 1.4;
+              const mx = Math.round(pl.cx + Math.cos(ang) * rx * 0.78);
+              const my = Math.round(cyGround + Math.sin(ang) * ry * 0.6 - prog * 54);
+              ctx.fillStyle = "rgba(43, 35, 29, 0.6)";
+              ctx.fillRect(mx - 1, my - 1, 6, 6);
+              ctx.fillStyle = moteColor;
+              ctx.fillRect(mx, my, 4, 4);
+            }
+          }
+        } else if (isHov) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(pl.cx, cyGround, rx * 0.92, ry * 0.92, 0, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(255, 248, 224, 0.14)";
+          ctx.fill();
+          ctx.strokeStyle = "rgba(255, 246, 214, 0.55)";
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+          ctx.restore();
         }
       }
 
@@ -3028,7 +3135,7 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
           const sprite = getBiomeThemedSprite(atlas.buildings[slot], slot, biome.id, "building");
           const isBreaching = breachingSector === pos;
           const baseH = getGrandBuildingH(slot);
-          const shakeX = isBreaching ? Math.sin(t * 55) * 7 : 0;
+          const shakeX = isBreaching ? Math.sin(t * 36) * 2.5 : 0;
 
           entities.push({
             footY: pl.footY,
@@ -3458,18 +3565,97 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
           ctx.fillRect(0, 0, WORLD_W, WORLD_H);
         }
 
-        // 7. Breach Tension Ring & Victory Chest Burst
         if (breachingSector !== null) {
           const br = plots[breachingSector];
+          const brSlot = buildingSlots[breachingSector];
+          const brTopY = br.footY - getGrandBuildingH(brSlot);
+          const sealR = br.yardRx * 0.96;
+          const sealY = br.footY - 22;
+          const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
+
           ctx.save();
-          ctx.translate(br.cx, br.cy);
-          ctx.rotate(t * 4);
-          ctx.strokeStyle = "#fff5d6";
-          ctx.lineWidth = 6;
-          ctx.setLineDash([18, 12]);
+          ctx.translate(br.cx, sealY);
+          ctx.scale(1, 0.54);
+
+          const glow = ctx.createRadialGradient(0, 0, 16, 0, 0, sealR * 1.25);
+          glow.addColorStop(0, `rgba(255, 218, 102, ${(0.34 + pulse * 0.14).toFixed(2)})`);
+          glow.addColorStop(0.65, `rgba(92, 232, 178, ${(0.18 + pulse * 0.08).toFixed(2)})`);
+          glow.addColorStop(1, "rgba(92, 232, 178, 0)");
+          ctx.fillStyle = glow;
           ctx.beginPath();
-          ctx.arc(0, 0, 108, 0, Math.PI * 2);
+          ctx.arc(0, 0, sealR * 1.25, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.save();
+          ctx.rotate(t * 1.1);
+          ctx.strokeStyle = "rgba(43, 35, 29, 0.8)";
+          ctx.lineWidth = 8;
+          ctx.beginPath();
+          ctx.arc(0, 0, sealR, 0, Math.PI * 2);
           ctx.stroke();
+          ctx.strokeStyle = "#ffd866";
+          ctx.lineWidth = 4;
+          ctx.setLineDash([20, 12]);
+          ctx.beginPath();
+          ctx.arc(0, 0, sealR, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.save();
+          ctx.rotate(-t * 1.7);
+          ctx.strokeStyle = "#72f2c2";
+          ctx.lineWidth = 3;
+          ctx.setLineDash([10, 10]);
+          ctx.beginPath();
+          ctx.arc(0, 0, sealR * 0.74, 0, Math.PI * 2);
+          ctx.stroke();
+          for (let g = 0; g < 4; g++) {
+            const ang = (g * Math.PI) / 2;
+            const gx = Math.cos(ang) * sealR;
+            const gy = Math.sin(ang) * sealR;
+            ctx.fillStyle = "#2b231d";
+            ctx.fillRect(gx - 6, gy - 6, 12, 12);
+            ctx.fillStyle = "#fff5cc";
+            ctx.fillRect(gx - 4, gy - 4, 8, 8);
+          }
+          ctx.restore();
+
+          ctx.restore();
+
+          for (let m = 0; m < 8; m++) {
+            const prog = (t * 0.75 + m * 0.125) % 1;
+            const ang = t * 1.4 + m * ((Math.PI * 2) / 8);
+            const mx = Math.round(br.cx + Math.cos(ang) * (sealR * 0.65 * (1 - prog * 0.35)));
+            const my = Math.round(sealY - prog * (br.footY - brTopY + 24));
+            ctx.save();
+            ctx.globalAlpha = Math.sin(prog * Math.PI);
+            ctx.fillStyle = "#2b231d";
+            ctx.fillRect(mx - 1, my - 1, 7, 7);
+            ctx.fillStyle = m % 2 === 0 ? "#ffd866" : "#72f2c2";
+            ctx.fillRect(mx, my, 5, 5);
+            ctx.restore();
+          }
+
+          const crestY = brTopY - 72 + Math.sin(t * 4.5) * 4;
+          ctx.save();
+          ctx.translate(br.cx, crestY);
+          ctx.strokeStyle = "rgba(43, 35, 29, 0.85)";
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(0, 0, 17, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = "#ffd866";
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, 17, t * 3.2, t * 3.2 + Math.PI * 1.35);
+          ctx.stroke();
+          ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = "#2b231d";
+          ctx.fillRect(-7, -7, 14, 14);
+          ctx.fillStyle = "#72f2c2";
+          ctx.fillRect(-5, -5, 10, 10);
+          ctx.fillStyle = "#fff9e0";
+          ctx.fillRect(-2, -2, 4, 4);
           ctx.restore();
         }
 
@@ -3480,15 +3666,38 @@ export const VillageTilemapEngine: React.FC<VillageTilemapEngineProps> = ({
             const alpha = Math.max(0, 1 - elapsed / 1.5);
             ctx.save();
             ctx.globalAlpha = alpha;
-            ctx.strokeStyle = breachBurstRef.current.color;
-            ctx.lineWidth = 8;
+            ctx.translate(br.cx, br.footY - 22);
+            ctx.scale(1, 0.56);
+            ctx.strokeStyle = "#2b231d";
+            ctx.lineWidth = 10;
             ctx.beginPath();
-            ctx.arc(br.cx, br.cy, 40 + elapsed * 210, 0, Math.PI * 2);
+            ctx.arc(0, 0, 44 + elapsed * 220, 0, Math.PI * 2);
             ctx.stroke();
-            if (breachBurstRef.current.cracked) {
-              drawSpriteGrounded(atlas.props.chest, br.cx, br.cy - elapsed * 75, 96);
-            }
+            ctx.strokeStyle = breachBurstRef.current.color;
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.arc(0, 0, 44 + elapsed * 220, 0, Math.PI * 2);
+            ctx.stroke();
             ctx.restore();
+            for (let s = 0; s < 10; s++) {
+              const ang = (s * Math.PI * 2) / 10 + 0.2;
+              const dist = 36 + elapsed * 175;
+              const sx = Math.round(br.cx + Math.cos(ang) * dist);
+              const sy = Math.round(br.footY - 22 + Math.sin(ang) * dist * 0.56 - elapsed * 65);
+              ctx.save();
+              ctx.globalAlpha = alpha;
+              ctx.fillStyle = "#2b231d";
+              ctx.fillRect(sx - 1, sy - 1, 7, 7);
+              ctx.fillStyle = breachBurstRef.current.color;
+              ctx.fillRect(sx, sy, 5, 5);
+              ctx.restore();
+            }
+            if (breachBurstRef.current.cracked) {
+              ctx.save();
+              ctx.globalAlpha = alpha;
+              drawSpriteGrounded(atlas.props.chest, br.cx, br.cy - elapsed * 75, 96);
+              ctx.restore();
+            }
           } else {
             breachBurstRef.current = null;
           }
