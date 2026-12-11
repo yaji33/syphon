@@ -4,7 +4,7 @@ A 16-bit pixel-art, async-PvP encrypted woodland heist RPG powered by **Zama FHE
 
 Players explore four woodland realms, run private homomorphic reconnaissance scans against hidden 4x4 shrine layouts, equip specialist gear, execute branchless encrypted breaches, and cryptographically verify round fairness onchain.
 
-- **Play Live:** https://syphon.jaybombales85.workers.dev *(desktop browser)*
+- **Play Live:** https://syphon.yajidev.workers.dev *(desktop browser)*
 - **Network:** Ethereum Sepolia (`chainId: 11155111`)
 
 > **Disclaimer:** This project is not audited, endorsed or operated by Zama. Use at your own risk.
@@ -18,7 +18,7 @@ Players explore four woodland realms, run private homomorphic reconnaissance sca
 - A small amount of Sepolia ETH for gas ([Google Cloud Sepolia Faucet](https://cloud.google.com/application/web3/faucet/ethereum/sepolia)).
 
 ### Step-by-Step Gameplay
-1. **Enter the Realm:** Open https://syphon.jaybombales85.workers.dev and click **Play on Sepolia** *(or **Practice Offline** to try the client-side simulation without a wallet)*.
+1. **Enter the Realm:** Open https://syphon.yajidev.workers.dev and click **Play on Sepolia** *(or **Practice Offline** to try the client-side simulation without a wallet)*.
 2. **Mint Confidential `cSYP`:** Click **`+1K`** in the top-left character card to claim **1,000 confidential `cSYP`** (once every 24 hours per address). Your balance stays encrypted onchain and can be masked or revealed anytime using the eye toggle.
 3. **Start a Raid:** Pick a realm (`Oakhaven Glade`, `Belltower Highlands`, `Eldermill Frostvale`, or `Mossglow Sanctuary`) and click **Raid**.
    - On your first raid, MetaMask prompts once to approve `SyphonVault` as your ERC-7984 operator.
