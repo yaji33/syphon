@@ -135,3 +135,37 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #5c4b37;
 }
+
+
+.pixel-frame {
+  --n: 4px;
+  clip-path: polygon(
+    0 var(--n), var(--n) var(--n), var(--n) 0,
+    calc(100% - var(--n)) 0, calc(100% - var(--n)) var(--n), 100% var(--n),
+    100% calc(100% - var(--n)), calc(100% - var(--n)) calc(100% - var(--n)),
+    calc(100% - var(--n)) 100%, var(--n) 100%,
+    var(--n) calc(100% - var(--n)), 0 calc(100% - var(--n))
+  );
+}
+
+.pixel-crest-bg {
+  background-color: #16221a;
+  background-image:
+    repeating-conic-gradient(
+      rgba(255, 255, 255, 0.03) 0% 25%,
+      transparent 0% 50%
+    ),
+    repeating-conic-gradient(
+      rgba(8, 14, 10, 0.24) 0% 25%,
+      transparent 0% 50%
+    ),
+    radial-gradient(
+      circle at 50% 40%,
+      rgba(224, 163, 58, 0.16) 0% 20%,
+      rgba(74, 107, 79, 0.22) 20% 42%,
+      rgba(27, 41, 32, 0.55) 42% 66%,
+      transparent 66%
+    );
+  background-size: 6px 6px, 12px 12px, 100% 100%;
+  background-position: 0 0, 3px 3px, 0 0;
+}
