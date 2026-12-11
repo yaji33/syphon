@@ -1268,6 +1268,9 @@ export default function App() {
                   </div>
                 </div>
               </div>
+              <p className="pt-2 border-t border-[#2b231d]/15 px-1 text-[10.5px] font-body font-semibold text-[#7a3a2a] leading-snug">
+                This project is not audited, endorsed or operated by Zama. Use at your own risk.
+              </p>
             </div>
           )}
         </div>

@@ -7,6 +7,8 @@ Players explore four woodland realms, run private homomorphic reconnaissance sca
 - **Play Live:** https://syphon.jaybombales85.workers.dev *(desktop browser)*
 - **Network:** Ethereum Sepolia (`chainId: 11155111`)
 
+> **Disclaimer:** This project is not audited, endorsed or operated by Zama. Use at your own risk.
+
 ---
 
 ## How to Play on Sepolia
